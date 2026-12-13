@@ -1033,8 +1033,8 @@ against TDE 14.2 pre456, which is exactly tdelibs `origin/master`
 are both taken over; the shim from the fix keeps the session, and with
 no session all three still start tdeinit. The `r14.1.x` twin has the
 same added lines (compared mechanically) and was neither compiled nor
-run. Not installed on `ml350g6-01`; the program that triggered it should
-in any case keep `XDG_RUNTIME_DIR`, which is `~/claude`'s to change.
+run. Not installed on `ml350g6-01`. The program that triggered it now
+passes the desktop's `XDG_RUNTIME_DIR` (`~/claude` `e0337a6`).
 
 ### The event of 2026-09-15, as found
 
