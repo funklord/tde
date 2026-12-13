@@ -40,6 +40,11 @@ changes, re-export it rather than editing the patches by hand.
     tdelibs/fix-randr-primary-output{,-r141x}/   the primary output is the
                                                  one RandR names (run on
                                                  master)
+    tdelibs/fix-dcop-rejected-keeps-tdeinit{,-r141x}/
+                                                 a program dcopserver
+                                                 rejects no longer takes
+                                                 over the session's tdeinit
+                                                 (run on master)
 
     libr/fix-keep-relro-and-symbols{,-r141x}/    RELRO and .symtab survive a
                                                  libr rewrite (built, tested)

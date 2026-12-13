@@ -10,7 +10,7 @@ It builds nothing of its own.
 ## Where this stands (2026-11-19)
 
 All work is committed and pushed. The patches are in `patch/`, and the
-PR text is in `pr-descriptions.md` (PRs 1 to 17). None is submitted
+PR text is in `pr-descriptions.md` (PRs 1 to 18). None is submitted
 upstream. None is installed on `ml350g6-01`, which runs stock TDE 14.2
 preview.
 
@@ -31,8 +31,9 @@ What is open, and what each waits on:
   questions*), and the panel-off questions under *Switching off the
   internal panel*.
 - **A trigger or hardware:** finding 6 needs a trigger or a trace of
-  the live session. tdelauncher needs the fault to recur. The lid paths
-  and finding 8 end to end need a laptop with an external display.
+  the live session. The lid paths and finding 8 end to end need a
+  laptop with an external display; the two laptops in `~/claude`'s
+  `hardware-inventory.md` are not in use yet (holder, 2026-12-10).
   ConsoleKit2 needs a machine that runs it.
 
 ## Scope and layout
@@ -981,7 +982,61 @@ active. Stock names the other output whichever one RandR has as
 primary. Patched names the same one as `xrandr`. All three tdelibs
 fixes together pass all ten cases of the test.
 
-## Open: tdelauncher lost its socket once, cause unknown
+## tdelauncher lost its socket -- FIXED
+
+**Cause, found when it recurred on 2026-12-10** (reported by the
+claude-guidelines session, inbox note 20261210T1243Z): a TDE program run
+in the session without `XDG_RUNTIME_DIR` takes the launcher down.
+
+1. libICE keeps the session's cookies in `$XDG_RUNTIME_DIR/ICEauthority`.
+   Without the variable it reads `~/.ICEauthority`, here a file from 2022.
+2. dcopserver rejects the connection ("ICE Connection rejected!").
+3. `TDEApplication::dcopFailure()` takes any failed attach to mean that
+   nothing is running, and `startKdeinit()` runs `tdeinit --suicide
+   --new-startup`.
+4. That tdeinit's `init_tdeinit_socket()` connects to the live tdeinit,
+   sends it `LAUNCHER_TERMINATE_TDEINIT` (which ends its tdelauncher
+   too), unlinks both sockets and binds its own.
+5. Its tdelauncher inherits the same environment and is rejected too, so
+   the new tdeinit exits with "Communication error with launcher".
+   Both sockets stay behind, refusing connections; kded and dcopserver
+   survive.
+
+The live trigger was `~/claude`'s `backup/backup-warn`, which runs
+kdialog through `sudo -u funk env DISPLAY= HOME= PATH=`: the rejection
+came three seconds into its first test and both dead sockets carry the
+next second's stamp. The 2026-09-15 event below has the same signature;
+the same cause fits it but is not shown.
+
+**The fix is in `startKdeinit()`**, `patch/tdelibs/fix-dcop-rejected-keeps-tdeinit{,-r141x}`
+(PR 18): before starting anything it connects to the DCOP server
+address the process would attach to, and starts nothing if a server is
+listening there. A started tdeinit can never help while one is: its
+dcopserver finds the running one and exits, so the only effect is the
+takeover, whatever the reason the attach failed. A missing server, or a
+dead socket left by one, still starts tdeinit as before. This covers
+every caller -- `dcopFailure()`, `TDEUniqueApplication`, kfmclient, and
+`TDESycoca` when the database is missing -- and leaves `tdesu`'s own
+`tdeinit --suicide` alone, which runs as the target user.
+
+**Rejected:** making `tdeinit --suicide` refuse to terminate a tdeinit
+that answers. It is narrower in one way and wrong in another: a session
+whose dcopserver had died but whose tdeinit lived would lose the restart
+it gets today. The fault is the decision that nothing is running, which
+belongs to `startKdeinit()`. Upstream's `fix/dcop-iceauthority-safety`
+(`903fb1ae1`, open) protects ICE authority files from cross-user writes
+and does not touch this path.
+
+**Tested by `test/tdeinit-takeover/`**, in its own namespaces on `:9`,
+against TDE 14.2 pre456, which is exactly tdelibs `origin/master`
+`68c65cd4b`: the installed library and a shim of stock `startKdeinit()`
+are both taken over; the shim from the fix keeps the session, and with
+no session all three still start tdeinit. The `r14.1.x` twin has the
+same added lines (compared mechanically) and was neither compiled nor
+run. Not installed on `ml350g6-01`; the program that triggered it should
+in any case keep `XDG_RUNTIME_DIR`, which is `~/claude`'s to change.
+
+### The event of 2026-09-15, as found
 
 2026-09-15, eight days into a session. Every attempt to LAUNCH something
 -- a menu entry, a file association, `tdecmshell` -- reported "TDELauncher
@@ -1177,6 +1232,34 @@ If the next occurrence shows `kdesktop_lock` at high CPU, the loop above is
 the answer and the fix is a bounded retry. If it shows zero, the fault is a
 block and that loop is a red herring -- which is the outcome the entry
 above is written to allow.
+
+## Upstream packaging: libtqt3-apps-dev takes a file without Replaces
+
+Not this project's to fix: it has no packaging, and the fault is in TDE's
+own Debian packaging of TQt3. Recorded so that it reaches upstream with
+the rest.
+
+Upgrading a Devuan 3 machine from TDE `4:14.1.0~s149` (trinity-sb
+buster) to 14.1.8 (chimaera) stopped the whole full-upgrade (`~/claude`'s
+VM trial, inbox note 20261211T1615Z):
+
+    trying to overwrite '/usr/lib/x86_64-linux-gnu/libtqassistantclient.so.1.0.0',
+    which is also in package tqt3-apps-dev 4:14.1.0~s149-0debian10.0.0+12
+
+The library moved from `tqt3-apps-dev` to `libtqt3-apps-dev`, which
+declares only `Conflicts: tqt3-apps-dev (<< 4:14.1.0~)`. `14.1.0~s149`
+sorts above `14.1.0~`, so the conflict does not apply, and there is no
+`Replaces`, so dpkg refuses the unpack. Measured here 2026-12-13 from
+apt's records, nothing installed: 14.1.7, 14.1.8~pre5 and 14.2.0~pre347
+all carry that one relation and no `Replaces` or `Breaks`. The 14.2
+pair no longer overlaps (`dpkg-deb -c`: the `.so.1.0.0` is only in
+`libtqt3-apps-dev`, the `.so` link and header in `tqt3-apps-dev`), so
+the fault is in the move, not in the current file lists. The fix is a
+`Replaces:` with a matching `Breaks:` on `tqt3-apps-dev` in
+`libtqt3-apps-dev`, bounded by the first version that no longer ships
+the library; the note proposes `<< 4:14.1.8~`, and the exact bound needs
+upstream's changelog, not read here. The workaround is `apt-get -f install` once
+`tqt3-apps-dev` itself has been unpacked at the new version.
 
 ## Upstream work worth reusing before writing anything
 

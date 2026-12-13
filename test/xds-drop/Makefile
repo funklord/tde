@@ -9,7 +9,7 @@ xds_source: xds_source.c
 		$(CC) -Os -Wall -Wextra -o $@ xds_source.c -lX11
 
 test: xds_source
-		timeout 120 ./harness.sh $(LIBKONQ) run
+		timeout -k 10 120 ./harness.sh $(LIBKONQ) run
 
 clean:
 		rm -f xds_source

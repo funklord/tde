@@ -6,7 +6,8 @@ Ready to paste into `mirror.git.trinitydesktop.org`. One per branch pair.
 TDE carries the DCO and that line is a statement about provenance that only
 its author can make. PRs 1 to 7 carry it since the re-export of
 2026-09-26. **PRs 8, 9 and 10, written 2026-11-12, PR 13, written
-2026-11-13, and PRs 14 to 17, written 2026-11-18, do not**, and need it added:
+2026-11-13, PRs 14 to 17, written 2026-11-18, and PR 18, written
+2026-12-13, do not**, and need it added:
 
     git commit --amend -s          # on each branch, master and r14.1.x
 
@@ -823,3 +824,46 @@ was read after its 15-second revert timer:
 Not tested: real monitors, and the `r14.1.x` build. That twin carries
 identical hunks and was syntax-compiled against TDE 14.1.7's headers,
 but it has not been run.
+
+---
+
+## PR 18 -- tdelibs: `fix/dcop-rejected-keeps-tdeinit`
+
+**Title:** `tdecore: do not start tdeinit when dcopserver rejected the attach`
+
+`TDEApplication::dcopFailure()` takes any failed DCOP attach to mean
+that nothing is running, and `startKdeinit()` runs `tdeinit --suicide`.
+But an attach also fails when a dcopserver is running and refuses the
+connection. That happens to any program started without
+`XDG_RUNTIME_DIR`: libICE then reads `~/.ICEauthority` instead of the
+session's cookies. The new tdeinit finds the session's tdeinit
+answering, tells it to terminate, which ends the session's tdelauncher
+too, and binds the sockets itself. Its own tdelauncher is rejected in
+the same way, and it exits, leaving both sockets refusing connections.
+From then on every launch fails with "TDELauncher cannot be reached by
+DCOP", while kded and dcopserver carry on. On our machine a kdialog
+run through `sudo -u user env DISPLAY= HOME= PATH=` did this to a live
+session.
+
+A tdeinit started while a dcopserver is listening cannot help: its own
+dcopserver finds the running one and exits. So `startKdeinit()` now
+connects to the server address the process would attach to, and starts
+nothing if a server is listening there. A missing server, or a dead
+socket left by one, still starts tdeinit as before. No header changes.
+
+### Testing
+
+A session on a nested display with a private home, `/tmp` and DCOP.
+`kdialog` was run once with the session's environment and once without
+`XDG_RUNTIME_DIR`, with `startKdeinit()` preloaded from the branch under
+test:
+
+    startKdeinit()     no session yet     kdialog rejected
+    installed          tdeinit started    both sockets refuse,
+                                          tdelauncher gone from DCOP
+    stock master       tdeinit started    the same
+    this branch        tdeinit started    session keeps its tdeinit
+                                          and tdelauncher
+
+The `r14.1.x` twin carries identical added lines. It has been neither
+compiled nor run.

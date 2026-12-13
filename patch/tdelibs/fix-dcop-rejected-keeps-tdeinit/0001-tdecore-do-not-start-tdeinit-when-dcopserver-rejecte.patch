@@ -1,0 +1,117 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nabeel Sowan <nabeel@vibes.se>
+Date: Sun, 13 Dec 2026 13:19:31 +0100
+Subject: [PATCH] tdecore: do not start tdeinit when dcopserver rejected the
+ attach
+
+TDEApplication::dcopFailure() takes any failed DCOP attach to mean that
+nothing is running, and startKdeinit() runs "tdeinit --suicide". But an
+attach also fails when a dcopserver is running and refuses the
+connection, as it does for a program started without XDG_RUNTIME_DIR:
+libICE then reads ~/.ICEauthority instead of the session's cookies,
+and the server rejects it. The new tdeinit finds the session's tdeinit
+answering on its socket, tells it to terminate, which ends the
+session's tdelauncher too, and binds the sockets itself. Its own
+tdelauncher inherits the same environment, is rejected in turn, and
+the new tdeinit exits, leaving both sockets refusing connections. From
+then on every launch in the session fails with "TDELauncher cannot be
+reached by DCOP", while kded and dcopserver carry on.
+
+Starting tdeinit cannot help while a dcopserver is listening: its
+dcopserver would find the running one and exit, so the only effect is
+the takeover. startKdeinit() now connects to the server address this
+process would attach to, and starts nothing if a server is listening
+there. A missing server, or a dead socket left by one, still starts
+tdeinit as before.
+
+Reproduced on a nested display with stock TDE 14.2: kdialog run
+without XDG_RUNTIME_DIR left both tdeinit sockets refusing connections
+and tdelauncher gone from DCOP. With this change the same run is
+rejected by dcopserver and the session keeps its tdeinit and launcher.
+---
+ tdecore/tdeapplication.cpp | 58 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 58 insertions(+)
+
+diff --git a/tdecore/tdeapplication.cpp b/tdecore/tdeapplication.cpp
+index 575148554..2fd8b169c 100644
+--- a/tdecore/tdeapplication.cpp
++++ b/tdecore/tdeapplication.cpp
+@@ -107,6 +107,8 @@
+ #include <sys/stat.h>
+ #endif
+ #include <sys/wait.h>
++#include <sys/socket.h>
++#include <sys/un.h>
+ #include <grp.h>
+ #include <sys/types.h>
+ 
+@@ -1566,6 +1568,56 @@ bool TDEApplication::sessionSaving() const
+     return d->session_save;
+ }
+ 
++#ifndef TQ_WS_WIN
++// Whether a DCOP server is listening at the address this process attaches
++// to. A server that rejected the attach -- because this process could not
++// find the ICE cookie, say -- is running all the same, and so is the
++// tdeinit that started it.
++static bool dcopServerListening()
++{
++  TQCString ids = getenv("DCOPSERVER");
++  if (ids.isEmpty())
++  {
++    TQFile f(TQFile::decodeName(DCOPClient::dcopServerFile()));
++    if (!f.open(IO_ReadOnly))
++      return false;
++    char line[1024];
++    if (f.readLine(line, sizeof(line)) <= 0)
++      return false;
++    ids = TQCString(line).stripWhiteSpace();
++  }
++  // A list of ICE network ids, such as "local/host:/tmp/.ICE-unix/dcop1-2".
++  // Only local ones are probed; any other counts as not listening.
++  int start = 0;
++  while (start < (int)ids.length())
++  {
++    int end = ids.find(',', start);
++    if (end < 0)
++      end = ids.length();
++    TQCString id = ids.mid(start, end - start);
++    start = end + 1;
++    int colon = id.find(':');
++    if (strncmp(id.data(), "local/", 6) != 0 || colon < 0)
++      continue;
++    TQCString path = id.mid(colon + 1);
++    struct sockaddr_un sa;
++    if (path.length() >= sizeof(sa.sun_path))
++      continue;
++    memset(&sa, 0, sizeof(sa));
++    sa.sun_family = AF_UNIX;
++    strcpy(sa.sun_path, path.data());
++    int fd = ::socket(PF_UNIX, SOCK_STREAM, 0);
++    if (fd < 0)
++      continue;
++    bool listening = (::connect(fd, (struct sockaddr *)&sa, sizeof(sa)) == 0);
++    ::close(fd);
++    if (listening)
++      return true;
++  }
++  return false;
++}
++#endif
++
+ void TDEApplication::startKdeinit()
+ {
+ #ifndef TQ_WS_WIN //TODO
+@@ -1577,6 +1629,12 @@ void TDEApplication::startKdeinit()
+      if( cl.attach())
+          return; // whoever held the lock has already started dcopserver
+   }
++  // A server that refused this process is not a missing one. A tdeinit
++  // started now would take over the running tdeinit's sockets and end its
++  // tdelauncher, then be refused the same way and exit, leaving the
++  // session with no launcher at all.
++  if (dcopServerListening())
++     return;
+   // Try to launch tdeinit.
+   TQString srv = TDEStandardDirs::findExe(TQString::fromLatin1("tdeinit"));
+   if (srv.isEmpty())
