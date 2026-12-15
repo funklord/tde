@@ -4,6 +4,7 @@
 /tdepowersave/
 /tdelibs/
 /libr/
+/tdenetwork/
 
 # Build output and staging prefixes. Never installed over /opt/trinity.
 /build/
@@ -39,3 +40,6 @@ __pycache__/
 
 # Built and written by test/tdeinit-takeover.
 /test/tdeinit-takeover/out/
+
+# Built and written by test/lisa-detach.
+/test/lisa-detach/out/

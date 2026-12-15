@@ -47,6 +47,7 @@ What is open, and what each waits on:
     tdepowersave/       upstream clone, not tracked here
     tdelibs/            upstream clone, not tracked here
     libr/               upstream clone, not tracked here
+    tdenetwork/         upstream clone, not tracked here (lisa)
 
 **A bare `make` prints the targets and does nothing else.** There is no
 software here for an `all` to build -- the patches are built inside the
@@ -981,6 +982,40 @@ prints what the library reports, on the dummy server with two outputs
 active. Stock names the other output whichever one RandR has as
 primary. Patched names the same one as `xrandr`. All three tdelibs
 fixes together pass all ten cases of the test.
+
+### 15. lisa keeps the streams it was started with -- FIXED
+
+Found 2026-12-15 (~/claude), upgrading funklapthai and acemagic-s1 with
+`emerge -uD @world`. lisa-trinity's postinst restarted lisa, and lisa
+kept emerge's apt output pipe as its stdout and stderr. Every package
+was installed, but emerge waited an hour for an EOF that would come
+only when lisa exited, and ended only when lisa was restarted by hand.
+`lanbrowsing/lisa/main.cpp` forks, calls `setsid()` and `chdir("/")`,
+and never redirects stdin, stdout or stderr. `strictmain.cpp`
+(reslisa) is the same. apt itself waits only for dpkg, so it never
+showed this, but anything that reads the output of the script that
+starts lisa does.
+
+**Fixed** on `fix/lisa-detach-stdio` in a tdenetwork clone (master,
+`f0baa13a`) and its `-r141x` twin (`5e724fa9`, cherry-picked, the same
+hunks). Both point the three streams at `/dev/null` after the greeting,
+as daemon(3) does. Exported to
+`patch/tdenetwork/fix-lisa-detach-stdio{,-r141x}/`, not submitted:
+Signed-off-by is the holder's. The emerge side was fixed in apt-emerge
+(`ac6f247`).
+
+**Run** with `test/lisa-detach`. It builds lisa and reslisa from the
+clone and starts each with its stdout on a pipe. This happens in a
+user, network and PID namespace, where root can open lisa's raw socket
+and installs nothing. It passed on both branches, and stock master
+fails (`still holds the pipe`). The packaged lisa is not rebuilt here.
+lisa is disabled on the ml350, funklapthai and acemagic-s1 anyway: its
+default `/etc/lisarc` probes only 127.0.0.1, and nobody here browses
+`lan:/`.
+
+Also seen, not fixed: `--port`/`-p` is in lisa's help and its long
+options, but missing from the `getopt` string, so `-p` is "invalid
+option".
 
 ## tdelauncher lost its socket -- FIXED
 

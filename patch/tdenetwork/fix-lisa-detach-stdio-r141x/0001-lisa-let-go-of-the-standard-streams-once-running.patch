@@ -1,0 +1,107 @@
+From 5e724fa9bea9f8f3598a26dd4dba4367331c8701 Mon Sep 17 00:00:00 2001
+From: Nabeel Sowan <nabeel@vibes.se>
+Date: Tue, 15 Dec 2026 11:30:21 +0100
+Subject: [PATCH] lisa: let go of the standard streams once running
+
+lisa forks and calls setsid(), but kept the stdin, stdout and stderr it
+was started with. Whoever started it waits for those to close: an
+installer reading the output of the package script that (re)starts lisa
+waits until lisa exits. Seen with lisa-trinity's postinst under a
+package manager that reads dpkg's output through a pipe.
+
+Redirect them to /dev/null after the greeting, as daemon(3) does. Done
+in lisa and reslisa alike.
+
+(cherry picked from commit f0baa13adf611ed0562f53a6b517bc433fb22941)
+---
+ lanbrowsing/lisa/main.cpp       | 17 +++++++++++++++++
+ lanbrowsing/lisa/strictmain.cpp | 17 +++++++++++++++++
+ 2 files changed, 34 insertions(+)
+
+diff --git a/lanbrowsing/lisa/main.cpp b/lanbrowsing/lisa/main.cpp
+index 1ef55453..8e6381c1 100644
+--- a/lanbrowsing/lisa/main.cpp
++++ b/lanbrowsing/lisa/main.cpp
+@@ -30,6 +30,7 @@
+ #include <iostream>
+ #include <signal.h>
+ #include <unistd.h>
++#include <fcntl.h>
+ #include <sys/types.h>
+ #include <sys/stat.h>
+ #include <sys/socket.h>
+@@ -163,6 +164,21 @@ static struct option const long_opts[] =
+ };
+ #endif
+ 
++// A daemon lets go of the terminal or pipe it was started from: whoever
++// started it waits for that to close, as an installer reading the output
++// of the package script that started lisa does -- until lisa exits.
++static void detachStandardStreams()
++{
++   int devNull=open("/dev/null", O_RDWR);
++   if (devNull==-1)
++      return;
++   dup2(devNull, STDIN_FILENO);
++   dup2(devNull, STDOUT_FILENO);
++   dup2(devNull, STDERR_FILENO);
++   if (devNull>STDERR_FILENO)
++      close(devNull);
++}
++
+ int main(int argc, char** argv)
+ {
+    int quiet(0);
+@@ -284,6 +300,7 @@ int main(int argc, char** argv)
+          printVersion();
+          std::cout<<"\n\rrunning on port "<<portToUse<<"\n\rHave fun ! :-)"<<std::endl;
+       }
++      detachStandardStreams();
+       netmanager.run();
+    };
+    dcerr<<"server finished"<<std::endl;
+diff --git a/lanbrowsing/lisa/strictmain.cpp b/lanbrowsing/lisa/strictmain.cpp
+index 09f3eda0..527c3fbd 100644
+--- a/lanbrowsing/lisa/strictmain.cpp
++++ b/lanbrowsing/lisa/strictmain.cpp
+@@ -19,6 +19,7 @@
+ #include <iostream>
+ #include <signal.h>
+ #include <unistd.h>
++#include <fcntl.h>
+ #include <sys/types.h>
+ #include <sys/stat.h>
+ #include <sys/socket.h>
+@@ -154,6 +155,21 @@ static struct option const long_opts[] =
+ };
+ #endif
+ 
++// A daemon lets go of the terminal or pipe it was started from: whoever
++// started it waits for that to close, as an installer reading the output
++// of the package script that started lisa does -- until lisa exits.
++static void detachStandardStreams()
++{
++   int devNull=open("/dev/null", O_RDWR);
++   if (devNull==-1)
++      return;
++   dup2(devNull, STDIN_FILENO);
++   dup2(devNull, STDOUT_FILENO);
++   dup2(devNull, STDERR_FILENO);
++   if (devNull>STDERR_FILENO)
++      close(devNull);
++}
++
+ int main(int argc, char** argv)
+ {
+    int quiet(0);
+@@ -255,6 +271,7 @@ int main(int argc, char** argv)
+    {
+       if (!quiet)
+          printVersion();
++      detachStandardStreams();
+       netmanager.run();
+    }
+    dcerr<<"server finished"<<std::endl;
+-- 
+2.47.3
+
