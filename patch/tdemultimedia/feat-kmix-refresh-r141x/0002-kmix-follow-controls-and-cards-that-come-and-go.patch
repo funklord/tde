@@ -1,0 +1,1386 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nabeel Sowan <nabeel@vibes.se>
+Date: Thu, 17 Dec 2026 19:08:27 +0100
+Subject: [PATCH 2/2] kmix: follow controls and cards that come and go
+
+KMix read the controls of a card once, when it opened it, and looked for
+cards once, at its start. A control made later, as an ALSA softvol does
+when it is first played through, or a USB card plugged in, only showed
+after a restart. An unplugged card stayed on the screen, and as closing
+it deleted the MixDevices its sliders pointed to, using one of those read
+freed memory.
+
+MixerMonitor now compares the controls whenever ALSA sends an event, and
+looks for new cards every five seconds. When something differs, KMix and
+the panel applet drop their sliders, the list of mixers is updated, and
+they create them again. It waits while a menu, the tray icon's slider or
+a modal dialog is open, since those hold on to the same objects.
+
+Controls are stored by position in kmixrc, so a new one can shift the
+others. While KMix runs they are matched by name instead: the master
+channel chosen by the user stays the same control, and so does what was
+hidden, split or given a shortcut. A chosen master that goes away is used
+again when it comes back. If the master is the default one, it is chosen
+anew, as a restart does.
+
+Only drivers that can list their devices are asked for new cards, which is
+ALSA. This continues what feat/kmix-dyn and feat/kmix/mixer-detection
+began for cards.
+---
+ kmix/CMakeLists.txt     |   4 +-
+ kmix/Makefile.am        |   6 +-
+ kmix/kmix.cpp           |  63 +++++++++++++-
+ kmix/kmix.h             |   7 ++
+ kmix/kmixapplet.cpp     |  56 +++++++++++-
+ kmix/kmixapplet.h       |   8 ++
+ kmix/kmixdockwidget.cpp |  56 ++++++++----
+ kmix/kmixdockwidget.h   |   6 ++
+ kmix/kmixerwidget.cpp   |  22 +++++
+ kmix/kmixerwidget.h     |   3 +
+ kmix/kmixtoolbox.cpp    |  49 +++++++++++
+ kmix/kmixtoolbox.h      |   9 ++
+ kmix/mixer.cpp          |  68 +++++++++++++++
+ kmix/mixer.h            |  16 ++++
+ kmix/mixer_alsa.h       |   4 +
+ kmix/mixer_alsa9.cpp    |  53 +++++++++++-
+ kmix/mixer_backend.h    |   4 +
+ kmix/mixermonitor.cpp   |  93 ++++++++++++++++++++
+ kmix/mixermonitor.h     |  40 +++++++++
+ kmix/mixertoolbox.cpp   | 183 +++++++++++++++++++++++++++++++---------
+ kmix/mixertoolbox.h     |   5 ++
+ kmix/mixset.cpp         |  25 ++++++
+ kmix/mixset.h           |   6 ++
+ 23 files changed, 715 insertions(+), 71 deletions(-)
+ create mode 100644 kmix/mixermonitor.cpp
+ create mode 100644 kmix/mixermonitor.h
+
+diff --git a/kmix/CMakeLists.txt b/kmix/CMakeLists.txt
+index 8072b3f3..55211f12 100644
+--- a/kmix/CMakeLists.txt
++++ b/kmix/CMakeLists.txt
+@@ -73,7 +73,7 @@ tde_add_kpart( kmix_panelapplet AUTOMOC
+     mixer_backend.cpp ksmallslider.cpp volume.cpp kledbutton.cpp
+     verticaltext.cpp mixerIface.skel colorwidget.ui
+     dialogviewconfiguration.cpp kmixtoolbox.cpp mixertoolbox.cpp
+-    dialogselectmaster.cpp kmixsettings.kcfgc
++    dialogselectmaster.cpp mixermonitor.cpp kmixsettings.kcfgc
+   LINK tdeui-shared ${ALSA_LIBRARIES}
+   DESTINATION ${PLUGIN_INSTALL_DIR}
+ )
+@@ -90,7 +90,7 @@ tde_add_tdeinit_executable( kmix AUTOMOC
+     mixset.cpp mixdevice.cpp mixer_backend.cpp ksmallslider.cpp
+     volume.cpp kledbutton.cpp verticaltext.cpp mixerIface.skel
+     kmixtoolbox.cpp mixertoolbox.cpp dialogviewconfiguration.cpp
+-    KMixApp.cpp dialogselectmaster.cpp kmixIface.skel kmixsettings.kcfgc
++    KMixApp.cpp dialogselectmaster.cpp mixermonitor.cpp kmixIface.skel kmixsettings.kcfgc
+     appearanceconfig.ui behaviorconfig.ui
+     ${SOURCES_EXPERIMENTAL}
+   LINK tdeui-shared ${ALSA_LIBRARIES}
+diff --git a/kmix/Makefile.am b/kmix/Makefile.am
+index dab4952c..274a982d 100644
+--- a/kmix/Makefile.am
++++ b/kmix/Makefile.am
+@@ -12,7 +12,7 @@ noinst_HEADERS = kmix.h kmixdockwidget.h kmixprefdlg.h kmixerwidget.h \
+ 	mixdevicewidget.h mdwslider.h mdwswitch.h mdwenum.h \
+ 	mixer.h mixset.h mixdevice.h mixer_backend.h volume.h kledbutton.h version.h kmixtoolbox.h \
+ 	ksmallslider.h kmixapplet.h mixerIface.h verticaltext.h kmixIface.h \
+-	KMixApp.h dialogviewconfiguration.h kmixtoolbox.h mixertoolbox.h dialogselectmaster.h
++	KMixApp.h dialogviewconfiguration.h kmixtoolbox.h mixertoolbox.h dialogselectmaster.h mixermonitor.h
+ 
+ 
+ METASOURCES = AUTO
+@@ -23,7 +23,7 @@ kmix_la_SOURCES = main.cpp kmix.cpp kmixdockwidget.cpp kmixprefdlg.cpp \
+ 	mixdevicewidget.cpp mdwslider.cpp mdwswitch.cpp mdwenum.cpp \
+ 	kmixerwidget.cpp mixer.cpp mixset.cpp mixdevice.cpp mixer_backend.cpp ksmallslider.cpp \
+ 	volume.cpp kledbutton.cpp verticaltext.cpp mixerIface.skel kmixIface.skel \
+-	kmixtoolbox.cpp mixertoolbox.cpp dialogviewconfiguration.cpp KMixApp.cpp dialogselectmaster.cpp
++	kmixtoolbox.cpp mixertoolbox.cpp dialogviewconfiguration.cpp KMixApp.cpp dialogselectmaster.cpp mixermonitor.cpp
+ 
+ kmix_la_LIBADD = $(LIB_TDEUI) $(LIB_TDEUTILS) $(LIBOSSAUDIO) $(LIBASOUND) $(LIB_TQT) $(LIB_TDECORE) -lDCOP
+ kmix_la_LDFLAGS = $(all_libraries) -module $(KDE_PLUGIN) -avoid-version
+@@ -39,7 +39,7 @@ kmix_panelapplet_la_SOURCES = kmixapplet.cpp \
+ 	mixdevicewidget.cpp mdwslider.cpp \
+ 	mixer.cpp mixset.cpp mixdevice.cpp mixer_backend.cpp ksmallslider.cpp volume.cpp kledbutton.cpp \
+ 	verticaltext.cpp mixerIface.skel colorwidget.ui dialogviewconfiguration.cpp \
+-	kmixtoolbox.cpp mixertoolbox.cpp dialogselectmaster.cpp
++	kmixtoolbox.cpp mixertoolbox.cpp dialogselectmaster.cpp mixermonitor.cpp
+ 
+ kmix_panelapplet_la_LDFLAGS = $(all_libraries) $(KDE_PLUGIN) -module
+ kmix_panelapplet_la_LIBADD = $(LIB_TDEUI) $(LIB_TDEUTILS) $(LIBOSSAUDIO) $(LIBASOUND)
+diff --git a/kmix/kmix.cpp b/kmix/kmix.cpp
+index 9fe63b26..d019807b 100644
+--- a/kmix/kmix.cpp
++++ b/kmix/kmix.cpp
+@@ -54,6 +54,7 @@
+ #include <tdeconfigdialog.h>
+ 
+ // application specific includes
++#include "mixermonitor.h"
+ #include "mixertoolbox.h"
+ #include "kmix.h"
+ #include "kmixerwidget.h"
+@@ -98,6 +99,10 @@ KMixWindow::KMixWindow()
+         hide();
+ 	}
+ 	connect( kapp, TQ_SIGNAL( aboutToQuit()), TQ_SLOT( saveSettings()) );
++
++	m_mixerMonitor = new MixerMonitor( this );
++	connect( m_mixerMonitor, TQ_SIGNAL( mixersAboutToChange() ), TQ_SLOT( dropMixers() ) );
++	connect( m_mixerMonitor, TQ_SIGNAL( mixersChanged() ), TQ_SLOT( showMixers() ) );
+ }
+ 
+ 
+@@ -271,6 +276,7 @@ void
+ KMixWindow::initMixerWidgets()
+ {
+    m_mixerWidgets.clear();
++   m_cMixer->clear();
+ 
+ 	int id=0;
+ 	Mixer *mixer;
+@@ -321,13 +327,66 @@ KMixWindow::initMixerWidgets()
+ 		mw->show();
+ 	}
+ 
+-	if (id == 1)
++	// don't show the Current Mixer bit unless we have multiple mixers
++	if (id > 1)
++	{
++		mixerNameLayout->show();
++	}
++	else
+ 	{
+-		// don't show the Current Mixer bit unless we have multiple mixers
+ 		mixerNameLayout->hide();
+ 	}
+ }
+ 
++/**
++ * Cards or controls have come or gone (see MixerMonitor). Remove all that shows them.
++ */
++void
++KMixWindow::dropMixers()
++{
++   this->setUpdatesEnabled(false);
++   TQWidget *shown = m_wsMixers->visibleWidget();
++   for (KMixerWidget *mw=m_mixerWidgets.first(); mw!=0; mw=m_mixerWidgets.next())
++   {
++      mw->saveState(m_viewState);
++      if (mw == shown)
++      {
++         m_shownMixerId = mw->mixer()->id();
++      }
++   }
++   if (m_dockWidget)
++   {
++      m_dockWidget->dropMixer();
++   }
++   m_mixerWidgets.clear();
++}
++
++/**
++ * Show the cards and controls there are now, as they were shown before.
++ */
++void
++KMixWindow::showMixers()
++{
++   initMixerWidgets();
++   int n = 0;
++   for (KMixerWidget *mw=m_mixerWidgets.first(); mw!=0; mw=m_mixerWidgets.next(), n++)
++   {
++      mw->restoreState(m_viewState);
++      if (n == 0 || mw->mixer()->id() == m_shownMixerId)
++      {
++         m_wsMixers->raiseWidget(mw);
++         m_cMixer->setCurrentItem(n);
++      }
++   }
++   if (m_dockWidget)
++   {
++      m_dockWidget->chooseMixer();
++   }
++   this->setUpdatesEnabled(true);
++   this->repaint();
++   saveConfig(); // it goes by position, and positions may have changed
++}
++
+ 
+ 
+ bool
+diff --git a/kmix/kmix.h b/kmix/kmix.h
+index 602102b5..f20025f1 100644
+--- a/kmix/kmix.h
++++ b/kmix/kmix.h
+@@ -43,10 +43,12 @@ class KComboBox;
+ class KMixerWidget;
+ class KMixDockWidget;
+ class KMixWindow;
++class MixerMonitor;
+ class Mixer;
+ 
+ #include "mixer.h"
+ #include "mixdevicewidget.h"
++#include "kmixtoolbox.h"
+ #include "kmixIface.h"
+ 
+ 
+@@ -128,9 +130,14 @@ KMixWindow : public TDEMainWindow, virtual public KMixIface
+    KMixDockWidget *m_dockWidget;
+    TQString m_hwInfoString;
+    TQVBoxLayout *widgetsLayout;
++   MixerMonitor *m_mixerMonitor;
++   KMixToolBox::ViewState m_viewState; // of all cards seen, so a replugged one looks the same
++   TQString m_shownMixerId;
+ 
+   private slots:
+    //void removeMixerWidget( KMixerWidget *mw );
++   void dropMixers();
++   void showMixers();
+    void slotHWInfo();
+    void showSelectedMixer( int mixer );
+    void configureGlobalShortcuts();
+diff --git a/kmix/kmixapplet.cpp b/kmix/kmixapplet.cpp
+index 1fd3cfdb..d40b3f49 100644
+--- a/kmix/kmixapplet.cpp
++++ b/kmix/kmixapplet.cpp
+@@ -54,6 +54,7 @@
+ 
+ // // KMix
+ #include "colorwidget.h"
++#include "mixermonitor.h"
+ #include "mixertoolbox.h"
+ #include "kmixapplet.h"
+ #include "kmixtoolbox.h"
+@@ -75,6 +76,7 @@ extern "C"
+ }
+ 
+ int KMixApplet::s_instCount = 0;
++MixerMonitor *KMixApplet::s_mixerMonitor = nullptr;
+ //<Mixer> KMixApplet::Mixer::mixers();
+ 
+ static const TQColor highColor = TDEGlobalSettings::baseColor();
+@@ -168,6 +170,7 @@ KMixApplet::KMixApplet( const TQString& configFile, Type t,
+         Mixer::mixers().setAutoDelete( true );
+ 	TQString dummyStringHwinfo;
+ 	MixerToolBox::initMixer(Mixer::mixers(), false, dummyStringHwinfo);
++	s_mixerMonitor = new MixerMonitor(); // for all applets, and as long as the mixers
+     }	
+     s_instCount++;
+     kdDebug(67100) << "KMixApplet::KMixApplet instancing Applet, s_instCount="<< s_instCount << endl;
+@@ -177,6 +180,16 @@ KMixApplet::KMixApplet( const TQString& configFile, Type t,
+     loadConfig();
+ 	
+ 
++    connect( s_mixerMonitor, TQ_SIGNAL(mixersAboutToChange()), this, TQ_SLOT(dropMixers()) );
++    connect( s_mixerMonitor, TQ_SIGNAL(mixersChanged()), this, TQ_SLOT(showMixers()) );
++
++    findMixer();
++    showMixer();
++    m_aboutData.addCredit( I18N_NOOP( "For detailed credits, please refer to the About information of the KMix program" ) );
++}
++
++void KMixApplet::findMixer()
++{
+     /********** find out to use which mixer ****************************************/
+     _mixer = 0;
+     for (_mixer= Mixer::mixers().first(); _mixer!=0; _mixer=Mixer::mixers().next())
+@@ -197,9 +210,10 @@ KMixApplet::KMixApplet( const TQString& configFile, Type t,
+     if ( !_mixer && Mixer::mixers().count() == 1 ) {
+ 	_mixer = Mixer::mixers().first();
+     }
+-	
+-
++}
+ 
++void KMixApplet::showMixer()
++{
+     if ( _mixer == 0 )
+     {
+ 	// No mixer set by user (kmixappletrc_*) and more than one to choose
+@@ -214,7 +228,43 @@ KMixApplet::KMixApplet( const TQString& configFile, Type t,
+ 	// We know which mixer to use: Call positionChange(), which does all the creating
+ 	positionChange(position());
+     }
+-    m_aboutData.addCredit( I18N_NOOP( "For detailed credits, please refer to the About information of the KMix program" ) );
++}
++
++/**
++ * Cards or controls have come or gone (see MixerMonitor). Remove all that shows them.
++ */
++void KMixApplet::dropMixers()
++{
++    if ( m_mixerWidget ) {
++	saveConfig();
++	KMixToolBox::saveState( m_mixerWidget->_mdws, _viewState, _mixer->id() );
++	_mixerId = _mixer->id();
++	_mixerName = _mixer->mixerName();
++	_layout->remove( m_mixerWidget );
++	delete m_mixerWidget;
++	m_mixerWidget = 0;
++    }
++    delete m_errorLabel;
++    m_errorLabel = 0;
++    _mixer = 0;
++}
++
++/**
++ * Show the same mixer again, with the controls it has now.
++ */
++void KMixApplet::showMixers()
++{
++    findMixer();
++    showMixer();
++    if ( m_mixerWidget ) {
++	KMixToolBox::restoreState( m_mixerWidget->_mdws, _viewState, _mixer->id() );
++	m_mixerWidget->configurationUpdate();
++    }
++    else {
++	m_errorLabel->show();
++    }
++    updateGeometry();
++    emit updateLayout();
+ }
+ 
+ KMixApplet::~KMixApplet()
+diff --git a/kmix/kmixapplet.h b/kmix/kmixapplet.h
+index a7213c9e..627cc8cf 100644
+--- a/kmix/kmixapplet.h
++++ b/kmix/kmixapplet.h
+@@ -34,10 +34,12 @@
+ 
+ //KMix
+ #include "viewapplet.h"
++#include "kmixtoolbox.h"
+ 
+ class Mixer;
+ class ColorWidget;
+ class KMixApplet;
++class MixerMonitor;
+ 
+ 
+ class AppletConfigDialog : public KDialogBase
+@@ -98,6 +100,8 @@ protected slots:
+    void applyPreferences();
+    void preferencesDone();
+    void updateGeometrySlot();
++   void dropMixers();
++   void showMixers();
+   
+ protected:
+    void resizeEvent( TQResizeEvent * );
+@@ -108,6 +112,8 @@ protected:
+ 
+ private:
+    void positionChange(Position);
++   void findMixer();
++   void showMixer();
+    void setColors();
+    void setColors( const Colors &color );
+ 
+@@ -116,6 +122,7 @@ private:
+    AppletConfigDialog *m_pref;
+ 
+    static int             s_instCount;
++   static MixerMonitor   *s_mixerMonitor;
+    Mixer                  *_mixer;
+ 
+    KMixApplet::Colors _colors;
+@@ -125,6 +132,7 @@ private:
+ 
+    TQString _mixerId;
+    TQString _mixerName;
++   KMixToolBox::ViewState _viewState;
+ 
+    TDEAboutData m_aboutData;
+ };
+diff --git a/kmix/kmixdockwidget.cpp b/kmix/kmixdockwidget.cpp
+index 6e82444a..ecdc21d6 100644
+--- a/kmix/kmixdockwidget.cpp
++++ b/kmix/kmixdockwidget.cpp
+@@ -63,14 +63,7 @@ KMixDockWidget::KMixDockWidget( Mixer *mixer, TQWidget *parent, const char *name
+       _dockIconMuting(dockIconMuting),
+       _dsm(nullptr)
+ {
+-    Mixer* preferredMasterMixer = Mixer::masterCard();
+-    if ( preferredMasterMixer != 0 ) {
+-       m_mixer = preferredMasterMixer;
+-    }
+-    MixDevice* mdMaster = Mixer::masterCardDevice();
+-    if ( mdMaster != 0 ) {
+-       m_mixer->setMasterDevice(mdMaster->getPK()); //  !! using both Mixer::masterCard() and m_mixer->masterDevice() is nonsense !!
+-    }
++    findMasterMixer();
+     createActions();
+     createMasterVolWidget();
+     connect(this, TQ_SIGNAL(quitSelected()), kapp, TQ_SLOT(quitExtended()));
+@@ -89,6 +82,38 @@ KMixDockWidget::~KMixDockWidget()
+     delete _dockAreaPopup;
+ }
+ 
++void KMixDockWidget::findMasterMixer()
++{
++    Mixer* preferredMasterMixer = Mixer::masterCard();
++    if ( preferredMasterMixer != 0 ) {
++       m_mixer = preferredMasterMixer;
++    }
++    MixDevice* mdMaster = Mixer::masterCardDevice();
++    if ( mdMaster != 0 ) {
++       m_mixer->setMasterDevice(mdMaster->getPK()); //  !! using both Mixer::masterCard() and m_mixer->masterDevice() is nonsense !!
++    }
++}
++
++void KMixDockWidget::dropMixer()
++{
++    deleteMasterVolWidget();
++    delete _dsm;
++    _dsm = nullptr;
++    m_mixer = nullptr;
++}
++
++void KMixDockWidget::chooseMixer()
++{
++    m_mixer = Mixer::mixers().first();
++    findMasterMixer();
++    TDEAction *a = actionCollection()->action("select_master");
++    if (a)
++    {
++        a->setEnabled(m_mixer != nullptr);
++    }
++    createMasterVolWidget();
++}
++
+ void KMixDockWidget::createActions()
+ {
+     TDEPopupMenu *popupMenu = contextMenu();
+@@ -103,15 +128,13 @@ void KMixDockWidget::createActions()
+     }
+ 
+     // Put "Select Master Channel" dialog in context menu
+-    if (m_mixer)
++    (void)new TDEAction(i18n("Select Master Channel..."), 0, this, TQ_SLOT(selectMaster()),
++                        actionCollection(), "select_master");
++    a = actionCollection()->action("select_master");
++    if (a)
+     {
+-        (void)new TDEAction(i18n("Select Master Channel..."), 0, this, TQ_SLOT(selectMaster()),
+-                            actionCollection(), "select_master");
+-        a = actionCollection()->action("select_master");
+-        if (a)
+-        {
+-            a->plug(popupMenu);
+-        }
++        a->plug(popupMenu);
++        a->setEnabled(m_mixer != nullptr); // a card may still be plugged in
+     }
+     // Show/hide mixer window (use "minimizeRestore" action
+     a = actionCollection()->action("minimizeRestore");
+@@ -255,6 +278,7 @@ void KMixDockWidget::handleNewMaster(bool defaultMaster, int soundcard_id, const
+   m_mixer = mixer;
+   Mixer::setMasterCard(mixer->id()); // We must save this information "somewhere".
+   Mixer::setMasterCardDevice(channel);
++  Mixer::setMasterIsDefault(defaultMaster);
+   createMasterVolWidget();
+ }
+ 
+diff --git a/kmix/kmixdockwidget.h b/kmix/kmixdockwidget.h
+index ee6b3c47..68f44df2 100644
+--- a/kmix/kmixdockwidget.h
++++ b/kmix/kmixdockwidget.h
+@@ -50,6 +50,11 @@ class KMixDockWidget : public KSystemTray  {
+    void ignoreNextEvent();
+    ViewDockAreaPopup* getDockAreaPopup();
+ 
++   /// Let go of all Mixer's and MixDevice's, as they will be deleted
++   void dropMixer();
++   /// Show the master channel, after dropMixer()
++   void chooseMixer();
++
+    Mixer *m_mixer;
+    ViewDockAreaPopup *_dockAreaPopup;
+    KAudioPlayer *_audioPlayer;
+@@ -60,6 +65,7 @@ class KMixDockWidget : public KSystemTray  {
+    void slotUpdatePixmap();
+ 
+  protected:
++   void findMasterMixer();
+    void createMasterVolWidget();
+    void deleteMasterVolWidget();
+    void createActions();
+diff --git a/kmix/kmixerwidget.cpp b/kmix/kmixerwidget.cpp
+index 99437d3f..66f179a6 100644
+--- a/kmix/kmixerwidget.cpp
++++ b/kmix/kmixerwidget.cpp
+@@ -252,6 +252,28 @@ void KMixerWidget::saveConfig( TDEConfig *config, const TQString &grp )
+ }
+ 
+ 
++/**
++ * See KMixToolBox::saveState()
++ */
++void KMixerWidget::saveState( KMixToolBox::ViewState &state )
++{
++	for ( std::vector<ViewBase*>::iterator it = _views.begin(); it != _views.end();  it++) {
++		KMixToolBox::saveState((*it)->_mdws, state, _mixer->id() + "/" + (*it)->name());
++	}
++	state[_mixer->id() + "/tab"] = m_ioTab->label( m_ioTab->currentPageIndex() );
++}
++
++void KMixerWidget::restoreState( const KMixToolBox::ViewState &state )
++{
++	for ( std::vector<ViewBase*>::iterator it = _views.begin(); it != _views.end();  it++) {
++		KMixToolBox::restoreState((*it)->_mdws, state, _mixer->id() + "/" + (*it)->name());
++		(*it)->configurationUpdate();
++		if ( state.contains( _mixer->id() + "/tab" ) && state[_mixer->id() + "/tab"] == (*it)->caption() )
++			m_ioTab->showPage( *it );
++	}
++}
++
++
+ void KMixerWidget::toggleMenuBarSlot() {
+     emit toggleMenuBar();
+ }
+diff --git a/kmix/kmixerwidget.h b/kmix/kmixerwidget.h
+index fae446ae..b89fb941 100644
+--- a/kmix/kmixerwidget.h
++++ b/kmix/kmixerwidget.h
+@@ -34,6 +34,7 @@ class TDEPopupMenu;
+ 
+ #include "mixer.h"
+ #include "mixdevicewidget.h"
++#include "kmixtoolbox.h"
+ 
+ // QT
+ class TQSlider;
+@@ -89,6 +90,8 @@ class KMixerWidget : public TQWidget
+ 
+    void saveConfig( TDEConfig *config, const TQString &grp );
+    void loadConfig( TDEConfig *config, const TQString &grp );
++   void saveState( KMixToolBox::ViewState &state );
++   void restoreState( const KMixToolBox::ViewState &state );
+ 
+   private slots:
+       //void updateBalance();
+diff --git a/kmix/kmixtoolbox.cpp b/kmix/kmixtoolbox.cpp
+index a6e37ce2..10753659 100644
+--- a/kmix/kmixtoolbox.cpp
++++ b/kmix/kmixtoolbox.cpp
+@@ -213,3 +213,52 @@ void KMixToolBox::saveConfig(TQPtrList<TQWidget> &mdws, TDEConfig *config, const
+     } // for all widgets
+ }
+ 
++static const char *keyActions[] = { "Increase volume", "Decrease volume", "Toggle mute" };
++static const int numKeyActions = sizeof(keyActions) / sizeof(keyActions[0]);
++
++/**
++ * The name a widget's state is stored by. Controls can share a name, so it has a count,
++ * which is kept in 'seen'.
++ */
++static TQString stateKey(MixDeviceWidget *mdw, const TQString &prefix, TQMap<TQString, int> &seen) {
++    MixDevice *md = mdw->mixDevice();
++    TQString key = prefix + ( md->getVolume().isCapture() ? "/capture/" : "/playback/" ) + md->name();
++    int n = ++seen[key];
++    return key + "/" + TQString::number(n);
++}
++
++void KMixToolBox::saveState(TQPtrList<TQWidget> &mdws, ViewState &state, const TQString &prefix) {
++    TQMap<TQString, int> seen;
++    state[prefix] = "known";
++    for ( TQWidget *qmdw=mdws.first(); qmdw; qmdw=mdws.next() ) {
++	if ( !qmdw->inherits("MixDeviceWidget") ) continue;
++	MixDeviceWidget *mdw = static_cast<MixDeviceWidget*>(qmdw);
++	const TQString key = stateKey( mdw, prefix, seen );
++	state[key + "/show"] = mdw->isDisabled() ? "no" : "yes";
++	state[key + "/split"] = mdw->isStereoLinked() ? "no" : "yes";
++	TDEGlobalAccel *keys = mdw->keys();
++	for ( int i = 0; keys && i < numKeyActions; i++ ) {
++	    state[key + "/" + keyActions[i]] = keys->shortcut( keyActions[i] ).toStringInternal();
++	}
++    }
++}
++
++void KMixToolBox::restoreState(TQPtrList<TQWidget> &mdws, const ViewState &state, const TQString &prefix) {
++    if ( !state.contains( prefix ) ) return; // a card not seen before: what loadConfig() did is all there is
++
++    TQMap<TQString, int> seen;
++    for ( TQWidget *qmdw=mdws.first(); qmdw; qmdw=mdws.next() ) {
++	if ( !qmdw->inherits("MixDeviceWidget") ) continue;
++	MixDeviceWidget *mdw = static_cast<MixDeviceWidget*>(qmdw);
++	const TQString key = stateKey( mdw, prefix, seen );
++	// For a new control, loadConfig() has applied what belongs to another one
++	const bool known = state.contains( key + "/show" );
++	mdw->setStereoLinked( !known || state[key + "/split"] == "no" );
++	mdw->setDisabled( known && state[key + "/show"] == "no" );
++	TDEGlobalAccel *keys = mdw->keys();
++	for ( int i = 0; keys && i < numKeyActions; i++ ) {
++	    keys->setShortcut( keyActions[i], known ? TDEShortcut( state[key + "/" + keyActions[i]] ) : TDEShortcut() );
++	}
++	if ( keys ) keys->updateConnections();
++    }
++}
+diff --git a/kmix/kmixtoolbox.h b/kmix/kmixtoolbox.h
+index 9b9d0c80..b050a1d3 100644
+--- a/kmix/kmixtoolbox.h
++++ b/kmix/kmixtoolbox.h
+@@ -1,7 +1,9 @@
+ #ifndef KMIXTOOLBOX_H
+ #define KMIXTOOLBOX_H
+ 
++#include "tqmap.h"
+ #include "tqptrlist.h"
++#include "tqstring.h"
+ #include "tqwidget.h"
+ 
+ class Mixer;
+@@ -22,6 +24,13 @@ class KMixToolBox {
+     static void setValueStyle  (TQPtrList<TQWidget> &mdws, int vs );
+     static void loadConfig(TQPtrList<TQWidget> &mdws, TDEConfig *config, const TQString &grp, const TQString &viewPrefix  );
+     static void saveConfig(TQPtrList<TQWidget> &mdws, TDEConfig *config, const TQString &grp, const TQString &viewPrefix  );
++
++    /// How the widgets of controls were set up, by the name of the control.
++    typedef TQMap<TQString, TQString> ViewState;
++    /// Like saveConfig() and loadConfig(), but for while KMix runs: the config goes by the position
++    /// of a control, which changes when others come or go. The prefix tells mixer and view.
++    static void saveState(TQPtrList<TQWidget> &mdws, ViewState &state, const TQString &prefix );
++    static void restoreState(TQPtrList<TQWidget> &mdws, const ViewState &state, const TQString &prefix );
+ };
+     
+ 
+diff --git a/kmix/mixer.cpp b/kmix/mixer.cpp
+index df9bb7ea..1167f2a6 100644
+--- a/kmix/mixer.cpp
++++ b/kmix/mixer.cpp
+@@ -70,6 +70,8 @@ class MixerAlias : public DCOPObject
+ TQPtrList<Mixer> Mixer::s_mixers;
+ TQString Mixer::_masterCard;
+ TQString Mixer::_masterCardDevice;
++TQString Mixer::_missingMasterKey;
++bool Mixer::_masterIsDefault = false;
+ 
+ int Mixer::numDrivers()
+ {
+@@ -258,6 +260,61 @@ int Mixer::close()
+ }
+ 
+ 
++int Mixer::reopen()
++{
++  MixSet &mixDevices = _mixerBackend->m_mixDevices;
++  const TQString id = _id; // open() sets a default one
++  const bool isMasterCard = ( _id == _masterCard );
++
++  // The keys of devices are positions, which may be different afterwards
++  MixDevice *master = masterDevice();
++  TQString masterKey = master ? mixDevices.keyOf( master ) : TQString();
++  TQString masterCardKey = _missingMasterKey;
++  if ( isMasterCard && masterCardKey.isEmpty() )
++  {
++     MixDevice *md = find( _masterCardDevice );
++     if ( md ) masterCardKey = mixDevices.keyOf( md );
++  }
++
++  close();
++  int err = open();
++  _id = id;
++  if ( err != 0 )
++     return err;
++
++  master = mixDevices.findByKey( masterKey );
++  if ( isMasterCard && !masterCardKey.isEmpty() )
++  {
++     MixDevice *md = mixDevices.findByKey( masterCardKey );
++     if ( md )
++     {
++        _missingMasterKey = TQString();
++     }
++     else
++     {
++        // Use another one meanwhile, and return to this one when it comes back
++        _missingMasterKey = masterCardKey;
++        md = _mixerBackend->recommendedMaster();
++     }
++     if ( md )
++     {
++        _masterCardDevice = md->getPK();
++        master = md;
++     }
++  }
++  if ( master )
++     setMasterDevice( master->getPK() );
++
++  readSetFromHWforceUpdate();
++  return 0;
++}
++
++bool Mixer::haveControlsChanged()
++{
++  return _mixerBackend->haveControlsChanged();
++}
++
++
+ /* ------- WRAPPER METHODS. START ------------------------------ */
+ unsigned int Mixer::size() const
+ {
+@@ -313,6 +370,14 @@ void Mixer::readSetFromHW()
+      return;
+   }
+   bool updated = _mixerBackend->prepareUpdateFromHW();
++  if ( ! _mixerBackend->isOpen() ) {
++     // The card was unplugged
++     emit controlsChanged();
++     return;
++  }
++  if ( updated && _mixerBackend->haveControlsChanged() ) {
++     emit controlsChanged();
++  }
+   if ( (! updated) && (! _readSetFromHWforceUpdate) ) {
+     // Some drivers (ALSA) are smart. We don't need to run the following
+     // time-consuming update loop if there was no change
+@@ -411,6 +476,7 @@ void Mixer::setMasterCard(const TQString& ref_id)
+   // Also you can set the master at any time you like, e.g. after reading the KMix configuration file
+   // and before actually constructing the Mixer instances (hint: this mehtod is static!).
+   _masterCard = ref_id;
++  _masterIsDefault = false;
+ }
+ 
+ Mixer* Mixer::masterCard()
+@@ -438,6 +504,8 @@ void Mixer::setMasterCardDevice(const TQString &ref_id)
+   // Also you can set the master at any time you like, e.g. after reading the KMix configuration file
+   // and before actually constructing the Mixer instances (hint: this mehtod is static!).
+   _masterCardDevice = ref_id;
++  _missingMasterKey = TQString();
++  _masterIsDefault = false;
+ #ifdef MIXER_MASTER_DEBUG
+    kdDebug(67100) << "Mixer::setMasterCardDevice(\"" << ref_id << "\")\n";
+ #endif
+diff --git a/kmix/mixer.h b/kmix/mixer.h
+index 8bd7e512..a1a44286 100644
+--- a/kmix/mixer.h
++++ b/kmix/mixer.h
+@@ -77,6 +77,11 @@ class Mixer : public TQObject, virtual public MixerIface
+       virtual int open();
+       /// Close/release the mixer
+       virtual int close();
++      /// Close the mixer and open it again, with the controls the card has by now. Deletes all
++      /// MixDevice's of this Mixer. The master device stays the same control, if it still exists.
++      int reopen();
++      /// Whether the card has other controls by now than this Mixer
++      bool haveControlsChanged();
+ 
+       /// Returns a detailed state message after errors. Only for diagnostic purposes, no i18n.
+       TQString& stateMessage() const;
+@@ -89,6 +94,7 @@ class Mixer : public TQObject, virtual public MixerIface
+ 
+       /// Returns an unique ID of the Mixer. It currently looks like "<soundcard_descr>:<hw_number>@<driver>"
+       TQString& id();
++      const TQString& id() const { return _id; }
+       /// The owner/creator of the Mixer can set an unique name here. This key should never displayed to
+       /// the user, but can be used for referencing configuration items and such.
+       void setID(TQString& ref_id);
+@@ -98,6 +104,12 @@ class Mixer : public TQObject, virtual public MixerIface
+       /// At the moment it is only used for selecting the Mixer to use in KMix's DockIcon.
+       static void setMasterCard(const TQString& ref_id);
+       static Mixer* masterCard();
++      /// Whether there is a master card by setting, even if it is not available now
++      static bool hasMasterCard() { return !_masterCard.isEmpty(); }
++      /// Whether the master was picked by KMix, not chosen by the user. setMasterCard() and
++      /// setMasterCardDevice() reset this.
++      static void setMasterIsDefault(bool isDefault) { _masterIsDefault = isDefault; }
++      static bool masterIsDefault() { return _masterIsDefault; }
+       /// The global Master Device inside the current MasterCard (as returned by masterCard()).
+       static void setMasterCardDevice(const TQString &ref_id);
+       static MixDevice* masterCardDevice();
+@@ -149,6 +161,8 @@ class Mixer : public TQObject, virtual public MixerIface
+       void newBalance( Volume& );
+       void newRecsrc( void );
+       void newVolumeLevels(void);
++      /// The card has got or lost controls, or is gone (then isOpen() is false). See MixerMonitor.
++      void controlsChanged(void);
+ 
+    protected:
+       TQTimer* _pollingTimer;
+@@ -171,6 +185,8 @@ class Mixer : public TQObject, virtual public MixerIface
+       TQString _masterDevicePK;
+       static TQString _masterCard;
+       static TQString _masterCardDevice;
++      static bool _masterIsDefault;
++      static TQString _missingMasterKey; // MixSet::keyOf() the master card device, while the card lacks it
+ };
+ 
+ #endif
+diff --git a/kmix/mixer_alsa.h b/kmix/mixer_alsa.h
+index cb759e3f..ff9bbc9b 100644
+--- a/kmix/mixer_alsa.h
++++ b/kmix/mixer_alsa.h
+@@ -23,6 +23,7 @@ class Mixer_ALSA : public Mixer_Backend
+ 	        virtual void setEnumIdHW(int mixerIdx, unsigned int);
+       		virtual unsigned int enumIdHW(int mixerIdx);
+ 		virtual bool prepareUpdateFromHW();
++		virtual bool haveControlsChanged();
+                 virtual bool needsPolling() { return false; }
+                 virtual void prepareSignalling( Mixer *mixer );
+ 
+@@ -34,6 +35,8 @@ class Mixer_ALSA : public Mixer_Backend
+ 		int identify( snd_mixer_selem_id_t *sid );
+ 		snd_mixer_elem_t* getMixerElem(int devnum);
+ 		void removeSignalling();
++		int closeCard();
++		TQString describeControls();
+ 
+ 		virtual TQString errorText(int mixer_error);
+ 		typedef TQValueList<snd_mixer_selem_id_t *>AlsaMixerSidList;
+@@ -44,6 +47,7 @@ class Mixer_ALSA : public Mixer_Backend
+                 bool _initialUpdate;
+ 		snd_mixer_t *_handle;
+ 		TQString devName;
++		TQString m_controls; // describeControls(), when m_mixDevices was filled
+ 	        struct pollfd  *m_fds;
+                 TQSocketNotifier **m_sns;
+ 		int m_count;
+diff --git a/kmix/mixer_alsa9.cpp b/kmix/mixer_alsa9.cpp
+index 89f42911..694587af 100644
+--- a/kmix/mixer_alsa9.cpp
++++ b/kmix/mixer_alsa9.cpp
+@@ -184,6 +184,7 @@ Mixer_ALSA::open()
+     }
+ 
+     kdDebug(67100) << probeMessage << "found" << endl;
++    m_controls = describeControls();
+ 
+     unsigned int mixerIdx = 0;
+     for ( elem = snd_mixer_first_elem( _handle ); elem; elem = snd_mixer_elem_next( elem ), mixerIdx++ )
+@@ -438,7 +439,11 @@ void Mixer_ALSA::removeSignalling()
+   if ( m_sns )
+   {
+       for ( int i = 0; i < m_count; i++ )
+-          delete m_sns[i];
++      {
++          // We may be called from the activated() signal of one of them
++          m_sns[i]->setEnabled( false );
++          m_sns[i]->deleteLater();
++      }
+       delete [] m_sns;
+       m_sns = nullptr;
+   }
+@@ -446,6 +451,18 @@ void Mixer_ALSA::removeSignalling()
+ 
+ int
+ Mixer_ALSA::close()
++{
++  int ret = closeCard();
++  m_recommendedMaster = nullptr; // it is one of the MixDevices
++  m_mixDevices.clear();
++  return ret;
++}
++
++/**
++ * Let go of the card, but keep the MixDevices: the GUI may still show them.
++ */
++int
++Mixer_ALSA::closeCard()
+ {
+   int ret=0;
+   m_isOpen = false;
+@@ -473,8 +490,6 @@ Mixer_ALSA::close()
+   for ( AlsaMixerSidList::Iterator it = mixer_sid_list.begin(); it != mixer_sid_list.end(); ++it )
+       free( *it );
+   mixer_sid_list.clear();
+-  m_recommendedMaster = nullptr; // it is one of the MixDevices
+-  m_mixDevices.clear();
+ 
+   removeSignalling();
+ 
+@@ -509,6 +524,36 @@ snd_mixer_elem_t* Mixer_ALSA::getMixerElem(int devnum) {
+  */
+ }
+ 
++/**
++ * Everything about the controls that decides which MixDevices there are and what they look like.
++ */
++TQString Mixer_ALSA::describeControls()
++{
++    TQString description;
++    for ( snd_mixer_elem_t *elem = snd_mixer_first_elem( _handle ); elem; elem = snd_mixer_elem_next( elem ) )
++    {
++	long minPlay = 0, maxPlay = 0, minRec = 0, maxRec = 0;
++	snd_mixer_selem_get_playback_volume_range( elem, &minPlay, &maxPlay );
++	snd_mixer_selem_get_capture_volume_range( elem, &minRec, &maxRec );
++	int kind = ( snd_mixer_selem_is_active( elem )            ?   1 : 0 )
++	         | ( snd_mixer_selem_is_enumerated( elem )        ?   2 : 0 )
++	         | ( snd_mixer_selem_has_playback_volume( elem )  ?   4 : 0 )
++	         | ( snd_mixer_selem_has_playback_switch( elem )  ?   8 : 0 )
++	         | ( snd_mixer_selem_is_playback_mono( elem )     ?  16 : 0 )
++	         | ( snd_mixer_selem_has_capture_volume( elem )   ?  32 : 0 )
++	         | ( snd_mixer_selem_has_capture_switch( elem )   ?  64 : 0 )
++	         | ( snd_mixer_selem_is_capture_mono( elem )      ? 128 : 0 );
++	description += TQString( "%1,%2" ).arg( snd_mixer_selem_get_name( elem ) ).arg( snd_mixer_selem_get_index( elem ) );
++	description += TQString( ":%1:%2-%3:%4-%5\n" ).arg( kind ).arg( minPlay ).arg( maxPlay ).arg( minRec ).arg( maxRec );
++    }
++    return description;
++}
++
++bool Mixer_ALSA::haveControlsChanged()
++{
++    return m_isOpen && describeControls() != m_controls;
++}
++
+ bool Mixer_ALSA::prepareUpdateFromHW()
+ {
+     if ( !m_fds || !m_isOpen )
+@@ -536,7 +581,7 @@ bool Mixer_ALSA::prepareUpdateFromHW()
+ 		/* Bug 127294 shows, that we receieve POLLNVAL when the user
+ 		 unplugs an USB soundcard. Lets close the card. */
+ 		kdDebug(67100) << "Mixer_ALSA::poll() , Error: poll() returns POLLNVAL\n";
+-		close();  // Card was unplugged (unplug, driver unloaded)
++		closeCard();  // Card was unplugged (unplug, driver unloaded)
+ 		return false;
+ 	    }
+ 	    if (revents & POLLERR) {
+diff --git a/kmix/mixer_backend.h b/kmix/mixer_backend.h
+index 62dcf086..671c9a9f 100644
+--- a/kmix/mixer_backend.h
++++ b/kmix/mixer_backend.h
+@@ -52,6 +52,10 @@ protected:
+ 
+   virtual bool prepareUpdateFromHW();
+ 
++  /// Whether the device has other controls by now than those in m_mixDevices. Calling
++  /// close() and open() reads them again.
++  virtual bool haveControlsChanged() { return false; }
++
+   /// Volume Read
+   virtual int readVolumeFromHW( int devnum, Volume &vol ) = 0;
+   /// Volume Write
+diff --git a/kmix/mixermonitor.cpp b/kmix/mixermonitor.cpp
+new file mode 100644
+index 00000000..1cbf2a44
+--- /dev/null
++++ b/kmix/mixermonitor.cpp
+@@ -0,0 +1,93 @@
++/*
++ * KMix -- KDE's full featured mini mixer
++ *
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Library General Public
++ * License as published by the Free Software Foundation; either
++ * version 2 of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Library General Public License for more details.
++ *
++ * You should have received a copy of the GNU Library General Public
++ * License along with this program; if not, write to the Free
++ * Software Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++ */
++
++#include <tqapplication.h>
++#include <tqtimer.h>
++
++#include <kdebug.h>
++
++#include "mixer.h"
++#include "mixermonitor.h"
++#include "mixertoolbox.h"
++
++static const int CHECK_INTERVAL = 5000; // ms
++static const int SETTLE_TIME = 200; // ms
++
++MixerMonitor::MixerMonitor( TQObject *parent, const char *name )
++   : TQObject( parent, name )
++{
++   m_soon = new TQTimer( this );
++   connect( m_soon, TQ_SIGNAL(timeout()), this, TQ_SLOT(check()) );
++
++   for ( TQPtrListIterator<Mixer> it( Mixer::mixers() ); it.current(); ++it )
++   {
++      watch( it.current() );
++   }
++
++   m_interval = new TQTimer( this );
++   connect( m_interval, TQ_SIGNAL(timeout()), this, TQ_SLOT(check()) );
++   m_interval->start( CHECK_INTERVAL );
++}
++
++void MixerMonitor::watch( Mixer *mixer )
++{
++   connect( mixer, TQ_SIGNAL(controlsChanged()), this, TQ_SLOT(checkSoon()) );
++}
++
++void MixerMonitor::checkSoon()
++{
++   if ( !m_soon->isActive() )
++   {
++      m_soon->start( SETTLE_TIME, true );
++   }
++}
++
++void MixerMonitor::check()
++{
++   // A dialog, or a popup like the volume slider of the tray icon, uses the objects we
++   // would replace, and the user is busy with it. The next interval will do.
++   if ( TQApplication::activePopupWidget() || TQApplication::activeModalWidget() )
++   {
++      return;
++   }
++
++   TQPtrList<Mixer> added;
++   MixerToolBox::findNewMixers( added );
++
++   bool changed = !added.isEmpty();
++   for ( TQPtrListIterator<Mixer> it( Mixer::mixers() ); it.current() && !changed; ++it )
++   {
++      changed = !it.current()->isOpen() || it.current()->haveControlsChanged();
++   }
++   if ( !changed )
++   {
++      return;
++   }
++
++   emit mixersAboutToChange();
++   MixerToolBox::updateMixers( added );
++   for ( TQPtrListIterator<Mixer> it( added ); it.current(); ++it )
++   {
++      watch( it.current() );
++   }
++   kdDebug(67100) << "MixerMonitor::check() now " << Mixer::mixers().count() << " mixers, " << added.count() << " of them new" << endl;
++   emit mixersChanged();
++}
++
++#include "mixermonitor.moc"
+diff --git a/kmix/mixermonitor.h b/kmix/mixermonitor.h
+new file mode 100644
+index 00000000..36979714
+--- /dev/null
++++ b/kmix/mixermonitor.h
+@@ -0,0 +1,40 @@
++#ifndef MIXERMONITOR_H
++#define MIXERMONITOR_H
++
++#include <tqobject.h>
++#include <tqptrlist.h>
++
++class TQTimer;
++class Mixer;
++
++/**
++ * Keeps the list of Mixer's (see Mixer::mixers()) in step with the sound cards and
++ * their controls while KMix runs. A change of the controls of an open card is noticed
++ * at once, as the card tells us. New cards are looked for every few seconds.
++ *
++ * Mixer and MixDevice objects go away when the list is updated. So whoever uses them
++ * must drop them on mixersAboutToChange(), and can look for them again on mixersChanged().
++ */
++class MixerMonitor : public TQObject
++{
++   TQ_OBJECT
++
++   public:
++      MixerMonitor( TQObject *parent = nullptr, const char *name = nullptr );
++
++   signals:
++      void mixersAboutToChange();
++      void mixersChanged();
++
++   private slots:
++      void check();
++      void checkSoon();
++
++   private:
++      void watch( Mixer *mixer );
++
++      TQTimer *m_interval; // looks for new cards
++      TQTimer *m_soon;     // collects the events of one change, e.g. a driver adding its controls
++};
++
++#endif
+diff --git a/kmix/mixertoolbox.cpp b/kmix/mixertoolbox.cpp
+index 6b49ccd9..7976741f 100644
+--- a/kmix/mixertoolbox.cpp
++++ b/kmix/mixertoolbox.cpp
+@@ -66,6 +66,61 @@ static Mixer* mixerOfCard(TQPtrList<Mixer> &mixers, int dev)
+    return nullptr;
+ }
+ 
++/**
++ * Give the mixer an ID that none in the list has. The ID is persistent (reusable), so it can
++ * safely be referenced, especially for config file access: "<driver>::<mixer name>:<n>", where n
++ * counts the mixers of the same name.
++ */
++static void setUniqueID(TQPtrList<Mixer> &mixers, Mixer *mixer, const TQString &driverName)
++{
++   /* As we use "::" and ":" as separators, the parts may not contain it.
++    * The driver name is from the KMix backends, it does not contain colons.
++    * The mixer name is typically coming from an OS driver. It could contain colons.
++    */
++   TQString mixerName = mixer->mixerName();
++   mixerName.replace(":","_");
++
++   TQString id;
++   bool used = true;
++   for ( int n = 1; used; n++ )
++   {
++      id = driverName + "::" + mixerName + ":" + TQString::number(n);
++      // The following replaces are for not messing up the config file
++      id.replace("]","_");
++      id.replace("[","_"); // not strictly neccesary, but lets play safe
++      id.replace(" ","_");
++      id.replace("=","_");
++
++      used = false;
++      for ( TQPtrListIterator<Mixer> it( mixers ); it.current() && !used; ++it )
++      {
++         used = ( it.current()->id() == id );
++      }
++   }
++   mixer->setID(id);
++}
++
++/**
++ * Make the first card the master card, and its first slider the master channel.
++ */
++static void setDefaultMasterCard()
++{
++   Mixer *mixer = Mixer::mixers().getFirst();
++   if ( !mixer ) return;
++
++   Mixer::setMasterCard(mixer->id());
++   MixSet ms = mixer->getMixSet();
++   for (MixDevice *md = ms.first(); md; md = ms.next())
++   {
++      if (!md->isRecordable() && !md->isSwitch() && !md->isEnum())
++      {
++         Mixer::setMasterCardDevice(md->getPK());
++         break;
++      }
++   }
++   Mixer::setMasterIsDefault(true);
++}
++
+ /**
+  * Scan for Mixers in the System. This is the method that implicitely fills the
+  * list of Mixer's, which is accesible via the static Mixer::mixer() method.
+@@ -81,7 +136,6 @@ void MixerToolBox::initMixer(TQPtrList<Mixer> &mixers, bool multiDriverMode, TQS
+    //kdDebug(67100) << "IN MixerToolBox::initMixer()"<<endl;
+ 
+     // Find all mixers and initalize them
+-    TQMap<TQString,int> mixerNums;
+     int drvNum = Mixer::numDrivers();
+ 
+     int driverWithMixer = -1;
+@@ -136,32 +190,8 @@ void MixerToolBox::initMixer(TQPtrList<Mixer> &mixers, bool multiDriverMode, TQS
+ 		Mixer *mixer = new Mixer( drv, dev );
+ 		if ( mixer->isValid() ) {
+ 			mixer->open();
++			setUniqueID( mixers, mixer, driverName );
+ 			mixers.append( mixer );
+-			// Count mixer nums for every mixer name to identify mixers with equal names.
+-			// This is for creating persistent (reusable) primary keys, which can safely
+-			// be referenced (especially for config file access, so it is meant to be persistent!).
+-			mixerNums[mixer->mixerName()]++;
+-			// Create a useful PK
+-			/* As we use "::" and ":" as separators, the parts %1,%2 and %3 may not
+-			 * contain it.
+-			 * %1, the driver name is from the KMix backends, it does not contain colons.
+-			 * %2, the mixer name, is typically coming from an OS driver. It could contain colons.
+-			 * %3, the mixer number, is a number: it does not contain colons.
+-			 */
+-			TQString mixerName = mixer->mixerName();
+-			mixerName.replace(":","_");
+-			TQString primaryKeyOfMixer = TQString("%1::%2:%3")
+-			    .arg(driverName)
+-			    .arg(mixerName)
+-			    .arg(mixerNums[mixer->mixerName()]);
+-			// The following 3 replaces are for not messing up the config file
+-			primaryKeyOfMixer.replace("]","_");
+-			primaryKeyOfMixer.replace("[","_"); // not strictly neccesary, but lets play safe
+-			primaryKeyOfMixer.replace(" ","_");
+-			primaryKeyOfMixer.replace("=","_");
+-			
+-			mixer->setID(primaryKeyOfMixer);
+-
+ 		} // valid
+ 		else
+ 		{
+@@ -221,21 +251,7 @@ void MixerToolBox::initMixer(TQPtrList<Mixer> &mixers, bool multiDriverMode, TQS
+         {
+            // We have no master card yet. This actually only happens when there was
+            // not one defined in the kmixrc.
+-           // So lets just set the first card as master card.
+-           if (Mixer::mixers().count() > 0)
+-           {
+-              Mixer *mixer = Mixer::mixers().first();
+-              Mixer::setMasterCard(mixer->id());
+-              MixSet ms = mixer->getMixSet();
+-              for (MixDevice *md = ms.first(); md; md = ms.next())
+-              {
+-		 if (!md->isRecordable() && !md->isSwitch() && !md->isEnum())
+-		 {
+-		    Mixer::setMasterCardDevice(md->getPK());
+-		    break;
+-		 }
+-              }
+-           }
++           setDefaultMasterCard();
+         }
+ 
+ 	ref_hwInfoString = i18n("Sound drivers supported:");
+@@ -269,3 +285,88 @@ void MixerToolBox::deinitMixer()
+    }
+    // kdDebug(67100) << "OUT MixerToolBox::deinitMixer()"<<endl;
+ }
++
++void MixerToolBox::findNewMixers(TQPtrList<Mixer> &found)
++{
++   TQPtrList<Mixer> &mixers = Mixer::mixers();
++   for ( int drv = 0; drv < Mixer::numDrivers(); drv++ )
++   {
++      // Only where the driver can tell which devices exist. Trying them all is too much work
++      // for something that is done every few seconds.
++      getDevIteratorFunc *f = g_mixerFactories[drv].getDevIterator;
++      if ( !f ) continue;
++
++      // Like initMixer(), do not mix drivers: they would show the same cards
++      const TQString driverName = Mixer::driverName(drv);
++      bool driverUsed = mixers.isEmpty();
++      for ( TQPtrListIterator<Mixer> it( mixers ); it.current() && !driverUsed; ++it )
++      {
++         driverUsed = it.current()->id().startsWith(driverName + "::");
++      }
++      if ( !driverUsed ) continue;
++
++      DevIterator *I = f();
++      for ( ; !I->end(); I->next() )
++      {
++         int dev = I->getdev();
++         // The default device (-1) is one of the others. A card that was unplugged stays in the
++         // list until updateMixers(), and what took its number is found the next time.
++         if ( dev < 0 || mixerOfCard( mixers, dev ) ) continue;
++
++         Mixer *mixer = new Mixer( drv, dev );
++         if ( mixer->isValid() && mixer->open() == 0 )
++         {
++            TQString prefix = driverName + "::"; // updateMixers() completes it
++            mixer->setID( prefix );
++            found.append( mixer );
++         }
++         else
++         {
++            delete mixer;
++         }
++      }
++      delete I;
++   }
++}
++
++void MixerToolBox::updateMixers(TQPtrList<Mixer> &added)
++{
++   TQPtrList<Mixer> &mixers = Mixer::mixers();
++
++   TQPtrList<Mixer> gone;
++   for ( TQPtrListIterator<Mixer> it( mixers ); it.current(); ++it )
++   {
++      Mixer *mixer = it.current();
++      if ( !mixer->isOpen() || ( mixer->haveControlsChanged() && mixer->reopen() != 0 ) )
++      {
++         gone.append( mixer );
++      }
++   }
++   for ( Mixer *mixer = gone.first(); mixer; mixer = gone.next() )
++   {
++      mixers.take( mixers.findRef( mixer ) ); // does not delete, whether or not the list would
++      delete mixer;
++   }
++
++   for ( TQPtrListIterator<Mixer> it( added ); it.current(); ++it )
++   {
++      Mixer *mixer = it.current();
++      TQString driverName = mixer->id();
++      driverName.truncate( driverName.find("::") );
++      setUniqueID( mixers, mixer, driverName );
++      mixers.append( mixer );
++   }
++
++   // A master the user has chosen stays, even while it is not available: it may come back.
++   // Otherwise it is what it would be after a restart.
++   if ( !Mixer::hasMasterCard() || Mixer::masterIsDefault() )
++   {
++      setDefaultMasterCard();
++   }
++
++   // The views show the levels as soon as they are created
++   for ( TQPtrListIterator<Mixer> it( mixers ); it.current(); ++it )
++   {
++      it.current()->readSetFromHW();
++   }
++}
+diff --git a/kmix/mixertoolbox.h b/kmix/mixertoolbox.h
+index 884471ef..8f817f1f 100644
+--- a/kmix/mixertoolbox.h
++++ b/kmix/mixertoolbox.h
+@@ -16,6 +16,11 @@ class MixerToolBox {
+  public:
+     static void initMixer(TQPtrList<Mixer>&, bool, TQString&);
+     static void deinitMixer();
++    /// Opens the cards that are not in Mixer::mixers() yet. Does not add them there.
++    static void findNewMixers(TQPtrList<Mixer> &found);
++    /// Removes the cards that are gone from Mixer::mixers(), adds the given ones, and reads the
++    /// controls of those where they have changed. Deletes Mixer's and MixDevice's - see MixerMonitor.
++    static void updateMixers(TQPtrList<Mixer> &added);
+ };
+     
+ 
+diff --git a/kmix/mixset.cpp b/kmix/mixset.cpp
+index 4c631fb2..d9778733 100644
+--- a/kmix/mixset.cpp
++++ b/kmix/mixset.cpp
+@@ -64,6 +64,31 @@ void MixSet::write( TDEConfig *config, const TQString& grp )
+     }
+ }
+ 
++TQString MixSet::keyOf( MixDevice *md )
++{
++    // Controls can share a name, so count those up to this one
++    int n = 0;
++    for ( TQPtrListIterator<MixDevice> it( *this ); it.current(); ++it )
++    {
++        MixDevice *other = it.current();
++        if ( other->name() == md->name() && other->getVolume().isCapture() == md->getVolume().isCapture() )
++            n++;
++        if ( other == md )
++            return TQString( "%1/%2/%3" ).arg( md->getVolume().isCapture() ? "capture" : "playback" ).arg( n ).arg( md->name() );
++    }
++    return TQString();
++}
++
++MixDevice* MixSet::findByKey( const TQString &key )
++{
++    for ( TQPtrListIterator<MixDevice> it( *this ); it.current(); ++it )
++    {
++        if ( keyOf( it.current() ) == key )
++            return it.current();
++    }
++    return nullptr;
++}
++
+ void MixSet::setName( const TQString &name )
+ {
+     m_name = name;
+diff --git a/kmix/mixset.h b/kmix/mixset.h
+index 060f6944..78665058 100644
+--- a/kmix/mixset.h
++++ b/kmix/mixset.h
+@@ -14,6 +14,12 @@ class MixSet : public TQPtrList<MixDevice>
+       TQString name() { return m_name; };
+       void setName( const TQString &name );
+ 
++      /// What to find a control by when the set was read again. Unlike its number, which is
++      /// its position, this stays the same when other controls come or go.
++      TQString keyOf( MixDevice *md );
++      /// The control with the given key, or nullptr
++      MixDevice* findByKey( const TQString &key );
++
+    private:
+       TQString m_name;
+ };

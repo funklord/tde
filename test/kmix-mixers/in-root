@@ -1,0 +1,13 @@
+#!/bin/sh
+# in-root CMD... -- run CMD where the packages unpacked in out/root appear
+# installed: they are laid over /usr and /opt in a mount namespace of its
+# own, so nothing on the machine changes and it all goes when CMD exits.
+set -eu
+HERE=$(cd "$(dirname "$0")" && pwd)
+R=${ROOT:-$HERE/out/root}
+[ -d "$R/opt/trinity/include" ] || { echo "run 'make root' first" >&2; exit 1; }
+export R
+exec unshare -r -m sh -c '
+	mount -t overlay overlay -o "lowerdir=$R/usr:/usr" /usr
+	mount -t overlay overlay -o "lowerdir=$R/opt/trinity:/opt/trinity" /opt/trinity
+	exec "$@"' in-root "$@"

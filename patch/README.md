@@ -53,6 +53,14 @@ changes, re-export it rather than editing the patches by hand.
                                                  was started with (built,
                                                  test/lisa-detach)
 
+    tdemultimedia/feat-kmix-refresh{,-r141x}/    kmix follows controls and
+                                                 cards that come and go
+                                                 (run on master)
+    tdemultimedia/feat-kmix-soft-mute{,-r141x}/  kmix mutes a control without
+                                                 a switch; on top of
+                                                 feat-kmix-refresh (run on
+                                                 master)
+
 Each tdebase branch is a single commit, exported for both the master and
 the r14.1.x line. As with tdepowersave, the r141x side is the one built and
 installed here.

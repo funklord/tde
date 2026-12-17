@@ -6,8 +6,9 @@ Ready to paste into `mirror.git.trinitydesktop.org`. One per branch pair.
 TDE carries the DCO and that line is a statement about provenance that only
 its author can make. PRs 1 to 7 carry it since the re-export of
 2026-09-26. **PRs 8, 9 and 10, written 2026-11-12, PR 13, written
-2026-11-13, PRs 14 to 17, written 2026-11-18, and PR 18, written
-2026-12-13, do not**, and need it added:
+2026-11-13, PRs 14 to 17, written 2026-11-18, PR 18, written
+2026-12-13, and PRs 19 and 20, written 2026-12-17, do not**, and need it
+added:
 
     git commit --amend -s          # on each branch, master and r14.1.x
 
@@ -867,3 +868,80 @@ test:
 
 The `r14.1.x` twin carries identical added lines. It has been neither
 compiled nor run.
+
+---
+
+## PR 19 -- tdemultimedia: `feat/kmix-refresh`
+
+**Title:** `kmix: follow controls and cards that come and go`
+
+KMix reads the controls of a card once, when it opens it, and looks for
+cards once, when it starts. A control made later (an ALSA softvol makes
+its own when it is first played through) or a USB card plugged in shows
+only after a restart. An unplugged card stays on the screen, and using one
+of its sliders reads freed memory, because closing the card deleted the
+MixDevices they point to.
+
+The first commit makes KMix open each card once and free what that takes.
+The second adds `MixerMonitor`, which compares the controls whenever ALSA
+sends an event and looks for new cards every five seconds. KMix and the
+panel applet then drop their sliders, the list of mixers is updated, and
+they create them again. It waits while a menu, the tray icon's slider or a
+modal dialog is open.
+
+Things to know when reviewing:
+
+- The default card used to be open twice, and the leaked second copy was
+  what answered to `Mixer0` on DCOP. The one Mixer now has both names,
+  `Mixer0` (the handbook) and `Mixer-1` (the R14.0.9 release notes).
+- Controls are stored by position in `kmixrc`, and a new one can shift the
+  others. While KMix runs they are matched by name, so a master channel
+  chosen by the user and the hidden, split and shortcut settings stay with
+  their control. A default master is chosen anew, as a restart does.
+- Only ALSA can list its devices, so only ALSA cards are looked for. The
+  OSS and Sun changes just avoid closing a descriptor twice.
+
+This covers what #52 and `feat/kmix/mixer-detection` set out to do for
+cards, and adds controls.
+
+### Testing
+
+KMix, the applet and kmixctrl were run on a nested display with an ALSA
+control plugin standing in for the cards: controls added, removed and
+changed, cards plugged in, unplugged and plugged in again, the last card
+removed, and a change under an open menu. All pass, also when built with
+AddressSanitizer, which reports the use after free in the code before.
+
+Not tested: a real USB card. The `r14.1.x` twin carries identical hunks
+and was built against TDE 14.1.7, but has not been run.
+
+---
+
+## PR 20 -- tdemultimedia: `feat/kmix-soft-mute`
+
+**Title:** `kmix: mute controls that have a volume but no switch`
+
+Submit after PR 19, on which it is stacked.
+
+Muting a control that has no switch, such as an ALSA softvol, did nothing,
+while the tray icon and DCOP showed it as muted. Only the slider in the
+window offered no mute.
+
+Such a control is now muted by setting its volume to the minimum. KMix
+keeps the level and shows it, and raising the volume elsewhere ends the
+mute. The card stays silent when KMix quits or crashes, so the level is
+written to `kmixctrlrc` first. `kmixctrl --save` then stores that level and
+not zero.
+
+A minimum above -40 dB can still be heard, and there KMix offers no mute,
+in the tray menu and DCOP either. The limit is not "reported as mute",
+because a softvol is silent at its minimum and reports -51 dB.
+
+### Testing
+
+With the same plugin as PR 19: mute and unmute with two different channel
+levels, a level changed while muted, raised and lowered from outside, a
+control with a switch, one that is audible at its minimum, controls added
+while muted, KMix killed while muted, and `kmixctrl --save` and
+`--restore`. All pass, also with AddressSanitizer. The `r14.1.x` twin was
+built against TDE 14.1.7, but has not been run.

@@ -1,0 +1,322 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nabeel Sowan <nabeel@vibes.se>
+Date: Thu, 17 Dec 2026 19:14:41 +0100
+Subject: [PATCH] kmix: mute controls that have a volume but no switch
+
+Muting a control wrote its level and then its switch, if it had one. An
+ALSA softvol has none, so nothing happened, while the tray icon and DCOP
+said it was muted. Only the slider in the window offered no mute.
+
+Such a control is now muted by setting its volume to the minimum. KMix
+keeps showing the level it will return to, and a new level set meanwhile
+is not heard until the mute ends. If something else raises the volume,
+that ends the mute.
+
+The card stays silent when KMix quits or crashes, so the level is written
+to kmixctrlrc before the volume is taken away, by the name of the control.
+kmixctrl uses it too, and so --save stores that level and not zero.
+
+A minimum above -40 dB can still be heard. There the mute is not offered,
+in the tray menu and DCOP either. The limit is not "reported as mute",
+since a softvol is silent at its minimum and reports -51 dB.
+---
+ kmix/kmixdockwidget.cpp |   3 +-
+ kmix/mixer.cpp          |   4 +-
+ kmix/mixer_alsa.h       |  13 ++++
+ kmix/mixer_alsa9.cpp    | 167 +++++++++++++++++++++++++++++++++++++++-
+ 4 files changed, 183 insertions(+), 4 deletions(-)
+
+diff --git a/kmix/kmixdockwidget.cpp b/kmix/kmixdockwidget.cpp
+index 02fceaad..10ff407f 100644
+--- a/kmix/kmixdockwidget.cpp
++++ b/kmix/kmixdockwidget.cpp
+@@ -569,7 +569,7 @@ KMixDockWidget::dockMute()
+ 	if ( _dockAreaPopup != 0 )
+ 	{
+ 		md = _dockAreaPopup->dockDevice();
+-		if ( md != 0 ) {
++		if ( md != 0 && md->hasMute() ) {
+         		md->setMuted( !md->isMuted() );
+         		m_mixer->commitVolumeChange( md );
+         		updatePixmap(false);
+@@ -602,6 +602,7 @@ KMixDockWidget::contextMenuAboutToShow( TDEPopupMenu* /* menu */ )
+ 	//kdDebug(67100) << "---> md=" << md << "dockMuteAction=" << dockMuteAction << "isMuted=" << md->isMuted() << endl;
+         if ( md != 0 && dockMuteAction != 0 ) {
+            dockMuteAction->setChecked( md->isMuted() );
++           dockMuteAction->setEnabled( md->hasMute() );
+         }
+     }
+ }
+diff --git a/kmix/mixer.cpp b/kmix/mixer.cpp
+index 1167f2a6..f5cbf70c 100644
+--- a/kmix/mixer.cpp
++++ b/kmix/mixer.cpp
+@@ -789,7 +789,7 @@ void Mixer::decreaseVolume(int deviceidx, int percentage)
+ void Mixer::setMute(int deviceidx, bool on)
+ {
+   MixDevice *mixdev= mixDeviceByType(deviceidx);
+-  if (!mixdev)
++  if (!mixdev || !mixdev->hasMute())
+   {
+     return;
+   }
+@@ -813,7 +813,7 @@ void Mixer::setMasterMute(bool on)
+ void Mixer::toggleMute( int deviceidx )
+ {
+   MixDevice *mixdev= mixDeviceByType( deviceidx );
+-  if (!mixdev) return;
++  if (!mixdev || !mixdev->hasMute()) return;
+ 
+   mixdev->setMuted(!mixdev->isMuted());
+   commitVolumeChange(mixdev);
+diff --git a/kmix/mixer_alsa.h b/kmix/mixer_alsa.h
+index ff9bbc9b..4c225162 100644
+--- a/kmix/mixer_alsa.h
++++ b/kmix/mixer_alsa.h
+@@ -2,6 +2,8 @@
+ #define MIXER_ALSA_H
+ 
+ // QT includes
++#include <tqmap.h>
++#include <tqstring.h>
+ #include <tqvaluelist.h>
+ 
+ // Forward QT includes
+@@ -38,6 +40,17 @@ class Mixer_ALSA : public Mixer_Backend
+ 		int closeCard();
+ 		TQString describeControls();
+ 
++		// Muting a control that has a playback volume but no switch: its volume is set to the
++		// minimum, and the level to return to is remembered here and in the configuration file.
++		bool mutesInSoftware( snd_mixer_elem_t *elem );
++		bool isSoftMuted( snd_mixer_elem_t *elem );
++		void softMute( snd_mixer_elem_t *elem, long left, long right );
++		void endSoftMute( snd_mixer_elem_t *elem, bool restore );
++		void loadSoftMutes();
++		void saveSoftMute( const TQString &key );
++		typedef TQValueList<int> Levels; // one for each channel, in the order of snd_mixer_selem_channel_id_t
++		TQMap<TQString, Levels> m_softMutes;
++
+ 		virtual TQString errorText(int mixer_error);
+ 		typedef TQValueList<snd_mixer_selem_id_t *>AlsaMixerSidList;
+ 		AlsaMixerSidList mixer_sid_list;
+diff --git a/kmix/mixer_alsa9.cpp b/kmix/mixer_alsa9.cpp
+index 694587af..85962fac 100644
+--- a/kmix/mixer_alsa9.cpp
++++ b/kmix/mixer_alsa9.cpp
+@@ -35,6 +35,7 @@ extern "C"
+ }
+ 
+ // KDE Headers
++#include <tdeconfig.h>
+ #include <tdelocale.h>
+ #include <kdebug.h>
+ 
+@@ -300,6 +301,9 @@ Mixer_ALSA::open()
+ 		    hasPlaySwitch = true;
+ 		    hasCaptureSwitch = true;
+ 		}
++		if ( mutesInSoftware( elem ) ) {
++		    hasPlaySwitch = true;
++		}
+ 
+ 		if (cc == MixDevice::UNDEFINED )
+ 		{
+@@ -385,6 +389,7 @@ Mixer_ALSA::open()
+ 
+     // return with success
+     m_isOpen = true;
++    loadSoftMutes();
+ 
+     /* setup for select on stdin and the mixer fd */
+     if ((m_count = snd_mixer_poll_descriptors_count(_handle)) < 0) {
+@@ -549,6 +554,150 @@ TQString Mixer_ALSA::describeControls()
+     return description;
+ }
+ 
++/**
++ * Whether we mute the control by its volume. If the driver says that the minimum can still be
++ * heard, we do not offer it: showing that as muted would be wrong. The limit is not "mute"
++ * because an ALSA softvol is silent at its minimum, but reports -51 dB there.
++ */
++bool Mixer_ALSA::mutesInSoftware( snd_mixer_elem_t *elem )
++{
++    static const long AUDIBLE = -4000; // in 0.01 dB
++
++    if ( !snd_mixer_selem_has_playback_volume( elem ) || snd_mixer_selem_has_playback_switch( elem ) )
++	return false;
++    long min = 0, max = 0, dB = 0;
++    snd_mixer_selem_get_playback_volume_range( elem, &min, &max );
++    if ( min >= max )
++	return false;
++    return snd_mixer_selem_ask_playback_vol_dB( elem, min, &dB ) < 0 || dB <= AUDIBLE;
++}
++
++/// The control's entry in m_softMutes and in the configuration file
++static TQString softMuteKey( snd_mixer_elem_t *elem )
++{
++    TQString key = TQString( "%1,%2" ).arg( snd_mixer_selem_get_name( elem ) ).arg( snd_mixer_selem_get_index( elem ) );
++    key.replace( "[", "_" );
++    key.replace( "]", "_" );
++    key.replace( "=", "_" );
++    return key;
++}
++
++/**
++ * Whether the control is muted by us. Anybody can raise its volume meanwhile (alsamixer, another
++ * KMix), and that ends the mute.
++ */
++bool Mixer_ALSA::isSoftMuted( snd_mixer_elem_t *elem )
++{
++    if ( !m_softMutes.contains( softMuteKey( elem ) ) )
++	return false;
++
++    long min = 0, max = 0;
++    snd_mixer_selem_get_playback_volume_range( elem, &min, &max );
++    for ( int ch = 0; ch <= SND_MIXER_SCHN_LAST; ch++ )
++    {
++	snd_mixer_selem_channel_id_t channel = (snd_mixer_selem_channel_id_t)ch;
++	long level = min;
++	if ( snd_mixer_selem_has_playback_channel( elem, channel )
++	     && snd_mixer_selem_get_playback_volume( elem, channel, &level ) == 0 && level > min )
++	{
++	    endSoftMute( elem, false );
++	    return false;
++	}
++    }
++    return true;
++}
++
++/**
++ * Mute the control, or change the level to return to if it is muted already.
++ */
++void Mixer_ALSA::softMute( snd_mixer_elem_t *elem, long left, long right )
++{
++    const TQString key = softMuteKey( elem );
++    const bool wasMuted = isSoftMuted( elem );
++    const Levels before = wasMuted ? m_softMutes[key] : Levels();
++
++    // KMix has two channels, the control may have more
++    Levels levels;
++    for ( int ch = 0; ch <= SND_MIXER_SCHN_LAST; ch++ )
++    {
++	long level = 0;
++	if ( ch == SND_MIXER_SCHN_FRONT_LEFT )
++	    level = left;
++	else if ( ch == SND_MIXER_SCHN_FRONT_RIGHT )
++	    level = right;
++	else if ( wasMuted && ch < (int)before.count() )
++	    level = before[ch];
++	else if ( snd_mixer_selem_has_playback_channel( elem, (snd_mixer_selem_channel_id_t)ch ) )
++	    snd_mixer_selem_get_playback_volume( elem, (snd_mixer_selem_channel_id_t)ch, &level );
++	levels.append( (int)level );
++    }
++
++    if ( !wasMuted || levels != before )
++    {
++	// Before the volume is gone, so that the level is never lost
++	m_softMutes[key] = levels;
++	saveSoftMute( key );
++    }
++    if ( !wasMuted )
++    {
++	long min = 0, max = 0;
++	snd_mixer_selem_get_playback_volume_range( elem, &min, &max );
++	snd_mixer_selem_set_playback_volume_all( elem, min );
++    }
++}
++
++/**
++ * Forget that the control is muted. With 'restore', first set the channels KMix does not handle
++ * to their former level; the caller sets the other two.
++ */
++void Mixer_ALSA::endSoftMute( snd_mixer_elem_t *elem, bool restore )
++{
++    const TQString key = softMuteKey( elem );
++    if ( !m_softMutes.contains( key ) )
++	return;
++
++    const Levels levels = m_softMutes[key];
++    for ( int ch = SND_MIXER_SCHN_FRONT_RIGHT + 1; restore && ch < (int)levels.count(); ch++ )
++    {
++	if ( snd_mixer_selem_has_playback_channel( elem, (snd_mixer_selem_channel_id_t)ch ) )
++	    snd_mixer_selem_set_playback_volume( elem, (snd_mixer_selem_channel_id_t)ch, levels[ch] );
++    }
++    m_softMutes.remove( key );
++    saveSoftMute( key );
++}
++
++/**
++ * The card stays muted when KMix quits or crashes, so the levels are kept where kmixctrl
++ * keeps the volumes. They go by the name of the control, not by its position.
++ */
++void Mixer_ALSA::loadSoftMutes()
++{
++    TDEConfig config( "kmixctrlrc", true, false );
++    const TQString group = "SoftMute" + m_mixerName;
++    if ( !config.hasGroup( group ) )
++	return;
++
++    const TQMap<TQString, TQString> entries = config.entryMap( group );
++    config.setGroup( group );
++    for ( TQMap<TQString, TQString>::ConstIterator it = entries.begin(); it != entries.end(); ++it )
++    {
++	const Levels levels = config.readIntListEntry( it.key() );
++	if ( !m_softMutes.contains( it.key() ) && levels.count() >= 2 )
++	    m_softMutes[it.key()] = levels;
++    }
++}
++
++void Mixer_ALSA::saveSoftMute( const TQString &key )
++{
++    TDEConfig config( "kmixctrlrc", false, false );
++    config.setGroup( "SoftMute" + m_mixerName );
++    if ( m_softMutes.contains( key ) )
++	config.writeEntry( key, m_softMutes[key] );
++    else
++	config.deleteEntry( key );
++    config.sync();
++}
++
+ bool Mixer_ALSA::haveControlsChanged()
+ {
+     return m_isOpen && describeControls() != m_controls;
+@@ -770,6 +919,14 @@ Mixer_ALSA::readVolumeFromHW( int mixerIdx, Volume &volume )
+ 
+ 
+ 	// *** READ PLAYBACK VOLUMES *************
++	const bool softMuted = isSoftMuted( elem );
++	if ( softMuted && !volume.isCapture() )
++	{
++		const Levels levels = m_softMutes[softMuteKey( elem )];
++		volume.setVolume( Volume::LEFT, levels[0] );
++		volume.setVolume( Volume::RIGHT, levels[1] );
++	}
++	else
+ 	if ( snd_mixer_selem_has_playback_volume( elem ) && !volume.isCapture() )
+ 	{
+ 		int ret = snd_mixer_selem_get_playback_volume( elem, SND_MIXER_SCHN_FRONT_LEFT, &left );
+@@ -809,6 +966,10 @@ Mixer_ALSA::readVolumeFromHW( int mixerIdx, Volume &volume )
+ 	    snd_mixer_selem_get_playback_switch( elem, SND_MIXER_SCHN_FRONT_LEFT, &elem_sw );
+             volume.setMuted( elem_sw == 0 );
+ 	}
++	else if ( mutesInSoftware( elem ) )
++	{
++	    volume.setMuted( softMuted );
++	}
+ 
+ 	return 0;
+ }
+@@ -829,7 +990,11 @@ Mixer_ALSA::writeVolumeToHW( int devnum, Volume& volume )
+ 	left = volume[ Volume::LEFT ];
+ 	right = volume[ Volume::RIGHT ];
+ 
+-	if (snd_mixer_selem_has_playback_volume( elem ) && !volume.isCapture() ) {
++	if ( !volume.isCapture() && volume.isMuted() && mutesInSoftware( elem ) ) {
++		softMute( elem, left, right );
++	}
++	else if (snd_mixer_selem_has_playback_volume( elem ) && !volume.isCapture() ) {
++		endSoftMute( elem, true );
+ 		snd_mixer_selem_set_playback_volume ( elem, SND_MIXER_SCHN_FRONT_LEFT, left );
+ 		if ( ! snd_mixer_selem_is_playback_mono ( elem ) ) {
+ 			snd_mixer_selem_set_playback_volume ( elem, SND_MIXER_SCHN_FRONT_RIGHT, right );

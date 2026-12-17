@@ -10,7 +10,7 @@ It builds nothing of its own.
 ## Where this stands (2026-11-19)
 
 All work is committed and pushed. The patches are in `patch/`, and the
-PR text is in `pr-descriptions.md` (PRs 1 to 18). None is submitted
+PR text is in `pr-descriptions.md` (PRs 1 to 20). None is submitted
 upstream. None is installed on `ml350g6-01`, which runs stock TDE 14.2
 preview.
 
@@ -22,7 +22,7 @@ Finding 8's docking policy can now be set entirely in TDE's own UI.
 What is open, and what each waits on:
 
 - **Submitting upstream:** Gitea access and the holder's sign-off.
-  PRs 8 to 10 and 13 to 17 carry none. PRs 11 and 12 carry an earlier
+  PRs 8 to 10 and 13 to 20 carry none. PRs 11 and 12 carry an earlier
   sign-off that the holder should confirm.
 - **Installing here:** root, disk space for a 14.2 package build (`/`
   and `/home` both have under 4 GB free), or the holder's go-ahead to
@@ -48,6 +48,7 @@ What is open, and what each waits on:
     tdelibs/            upstream clone, not tracked here
     libr/               upstream clone, not tracked here
     tdenetwork/         upstream clone, not tracked here (lisa)
+    tdemultimedia/      upstream clone, not tracked here (kmix)
 
 **A bare `make` prints the targets and does nothing else.** There is no
 software here for an `all` to build -- the patches are built inside the
@@ -1016,6 +1017,73 @@ default `/etc/lisarc` probes only 127.0.0.1, and nobody here browses
 Also seen, not fixed: `--port`/`-p` is in lisa's help and its long
 options, but missing from the `getopt` string, so `-p` is "invalid
 option".
+
+### 16. kmix reads its cards and controls once -- FIXED
+
+Reported 2026-12-16 (~/claude; the holder wants the mixers refreshed). An
+ALSA softvol control made while kmix ran showed only after a restart.
+kmix walked the controls when it opened a card and looked for cards when
+it started, and never again.
+
+**An unplugged card also crashed it.** `Mixer_ALSA` closed the card and
+deleted its `MixDevice`s, while the sliders still pointed to them. Turning
+the wheel over one is a heap-use-after-free in stock master, seen with
+AddressSanitizer (`MDWSlider::increaseVolume`).
+
+**Fixed** on `feat/kmix-refresh` in a tdemultimedia clone. `MixerMonitor`
+compares the controls on every ALSA event, so a change shows at once, and
+looks for new cards every 5 s. The GUI drops its sliders, the list is
+updated, and the sliders are made again. What decided the shape:
+
+- **Both ways, not one.** An event tells of a control; nothing tells kmix
+  of a new card, so those need the timer.
+- **kmix identifies a control by its position**, and ALSA sorts "Master"
+  first, so a new one shifts the rest. A master the user chose, and what
+  was hidden, split or given a shortcut, is matched by name across the
+  change. With the *default* master (the holder's setting) it is chosen
+  anew, as a restart does; otherwise the new Master would still need one.
+- **Nothing is rebuilt under an open menu, the tray's slider or a modal
+  dialog.** They hold the same objects. The next 5 s tick does it.
+- **The default card was open twice.** The second, leaked `Mixer` was what
+  answered to `Mixer0` on DCOP, the name in the handbook; the visible one
+  was `Mixer-1`, the name in the 14.0.9 release notes. There is one now,
+  with both names.
+
+Upstream had begun on cards twice, neither on controls: `feat/kmix-dyn`
+(their PR 52, open since 2023) rebuilds everything, only while the window
+is hidden, and `feat/kmix/mixer-detection` (2020) says not to merge it.
+
+The note blamed a 50 ms poll with a 10 ms timeout in the GUI thread. That
+timer does not run for ALSA: `needsPolling()` is false and a socket
+notifier calls the read, so it costs nothing while idle. Left alone.
+
+Seen, not fixed (read, not run): *Select Master Channel* writes
+`UseDefaultMaster` to the top of `kmixrc`, and kmix reads it from
+`[General]`, so choosing a master should not survive a restart.
+
+### 17. kmix cannot mute a control without a switch -- FIXED
+
+Reported 2026-12-16 (~/claude; the holder wants it done in kmix). The
+ml350's Master is a softvol, `pvolume` only. kmix dropped the mute, while
+the tray and DCOP said it was muted.
+
+**Fixed** on `feat/kmix-soft-mute`, on top of `feat/kmix-refresh`: the
+volume goes to its minimum and kmix keeps the level. Raising it from
+outside ends the mute. The level is written to `kmixctrlrc`, group
+`SoftMute<card name>`, by the control's name and before the volume is
+taken away, so quitting or a crash does not lose it.
+
+**A minimum that can be heard offers no mute**, anywhere. The limit is
+-40 dB, not `SND_CTL_TLV_DB_GAIN_MUTE` as the note proposed: the ml350's
+softvol reports -51 dB and `mute=0` at its minimum, though it is silent
+there, so that test would have refused the one control this is for.
+
+**Both run** with `test/kmix-mixers` on master: the real kmix, applet and
+kmixctrl on a nested display, with cards made of text files by an ALSA
+control plugin. No real card can be opened there. All checks pass, also
+under AddressSanitizer, and stock master fails 22. The `r14.1.x` twins
+have identical hunks and were built against 14.1.7, not run. Neither is
+installed anywhere, and no real USB card was plugged.
 
 ## tdelauncher lost its socket -- FIXED
 

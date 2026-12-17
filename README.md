@@ -54,6 +54,10 @@ in one person's packages.
   outputs were gone, and two monitors with the wrong one shown as
   primary; and `tdelfeditor` stripping `GNU_RELRO`
   from every binary it edits, fixed in libr.
+- **The mixer follows the sound cards.** KMix shows a control or a card
+  when it appears and drops it when it goes, without a restart. Stock
+  KMix crashes when the sliders of an unplugged card are used. It can
+  also mute a control that has a volume but no mute switch.
 - **Mirrored monitors.** The Displays module can show the primary
   monitor's image on another monitor, for a projector or a docked
   laptop's own panel. Each monitor keeps its own resolution, so a

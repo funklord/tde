@@ -5,6 +5,7 @@
 /tdelibs/
 /libr/
 /tdenetwork/
+/tdemultimedia/
 
 # Build output and staging prefixes. Never installed over /opt/trinity.
 /build/
@@ -43,3 +44,6 @@ __pycache__/
 
 # Built and written by test/lisa-detach.
 /test/lisa-detach/out/
+
+# Fetched, built and written by test/kmix-mixers.
+/test/kmix-mixers/out/
