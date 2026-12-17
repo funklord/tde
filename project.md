@@ -1111,8 +1111,9 @@ through the dialog and restarts kmix.
 
 **Installed on acemagic-s1 and funklapthai since 2026-12-17, all 13 of them**
 (holder: every fix on every desktop). With emerge from the files, plans equal
-to apt's, upgrades only, `dpkg --audit` silent. tdm was not restarted, so the
-new one first runs at its next start. **The ml350 gets them just before its
+to apt's, upgrades only, `dpkg --audit` silent. tdm was restarted on both
+the same evening (holder), and the new one's login screen came up. Nobody
+has logged in through it yet. **The ml350 gets them just before its
 next reboot** (holder); simulated, its plan is the same 13. Trinity's
 packages of the same versions are beside ours in `~/tde-pkg/theirs` on both,
 to go back with. libr1 is among them only to have every fix: it changes
