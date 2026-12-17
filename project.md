@@ -11,8 +11,8 @@ It builds nothing of its own.
 
 All work is committed and pushed. The patches are in `patch/`, and the
 PR text is in `pr-descriptions.md` (PRs 1 to 22). None is submitted
-upstream. None is installed on `ml350g6-01`, which runs stock TDE 14.2
-preview; kmix is on acemagic-s1.
+upstream. All are installed on acemagic-s1 and funklapthai; `ml350g6-01`
+runs stock TDE 14.2 preview until just before its next reboot.
 
 The latest work is on display configuration. Findings 12 to 14 and the
 Displays module's mirror option are under *Confirmed findings* and
@@ -23,8 +23,8 @@ What is open, and what each waits on:
 
 - **Submitting upstream:** Gitea access. The holder signed off on all of
   them on 2026-12-17, and `make patches` says whether they still apply.
-- **Installing here:** the holder's word. Packages are built without root
-  now (*Our own builds of Trinity packages*); kmix is the first.
+- **Installing on the ml350:** its next reboot (*Our own builds of
+  Trinity packages*).
 - **The holder's decisions:** finding 3, the lock layer (see *Open
   questions*), and the panel-off questions under *Switching off the
   internal panel*.
@@ -1085,7 +1085,7 @@ when muted like the others, because other mixers show the volume at 0. The
 slider stays at the level the mute returns to. The holder asked whether it
 should go down as well. Against it: the level would be out of sight, and
 one notch of the wheel would end the mute at about 5 per cent. For it: kmix
-would agree with alsamixer. Open, see *Open questions*.
+would agree with alsamixer. Settled the same day, by the holder: it stays.
 
 **Both run** with `test/kmix-mixers` on master: the real kmix, applet and
 kmixctrl on a nested display, with cards made of text files by an ALSA
@@ -1109,6 +1109,19 @@ through the dialog and restarts kmix.
 
 ## Our own builds of Trinity packages
 
+**Installed on acemagic-s1 and funklapthai since 2026-12-17, all 13 of them**
+(holder: every fix on every desktop). With emerge from the files, plans equal
+to apt's, upgrades only, `dpkg --audit` silent. tdm was not restarted, so the
+new one first runs at its next start. **The ml350 gets them just before its
+next reboot** (holder); simulated, its plan is the same 13. Trinity's
+packages of the same versions are beside ours in `~/tde-pkg/theirs` on both,
+to go back with. libr1 is among them only to have every fix: it changes
+nothing already built.
+
+**lisa starts when its package is installed**, though both have it switched
+off: Trinity's postinst runs `invoke-rc.d` whatever the runlevel says. It was
+stopped by hand on both, and has to be on the ml350.
+
 `package/<name>/` builds a Trinity package with our patches, for debrepo,
 which was made to carry them. The version is Trinity's with `+vibes1`. The
 recipe is `package/trinity.mk`. It needs no root: the headers and tools are
@@ -1130,17 +1143,16 @@ unplugged and plugged in again through sysfs. All 13 checks pass, and no
 control of the other cards changed. Nobody was logged in, so it has not been
 used in a whole desktop session yet, nor with a USB card pulled out by hand.
 
-Not published in debrepo: see *Open questions*.
-
 **tdepowersave-trinity 14.2.0~pre94-0debian13.0.0+6+vibes1** (2026-12-17) has
-the whole lid series, 13 commits. It is built and not installed. `smoke.sh`
+the whole lid series, 13 commits. `smoke.sh`
 starts the packaged program on an Xvfb with the system bus hidden, checks
 that it is the package's and not the installed one, and opens its settings.
 It is for a laptop, which here is funklapthai, in daily use by `few`.
+Nobody has closed its lid with the new version yet.
 
 **tdelibs14-trinity 14.2.0~pre456-0debian13.0.0+41+vibes1** (2026-12-17) has
 the five tdelibs fixes: form factor, hotplug rules, profile bounds, primary
-output, and the launcher takeover. It is built and not installed. Its files,
+output, and the launcher takeover. Its files,
 owners and modes are those of Trinity's package, all 140 shared objects
 export the same symbols, and the 45 tests Trinity's build runs pass.
 `package/as-installed` lays an unpacked package over `/opt/trinity` in a
@@ -1158,9 +1170,8 @@ built on Devuan. All three desktops have it; a Debian machine would not.
 **tdebase, 14.2.0~pre1139-0debian13.0.0+39+vibes1** (2026-12-17): kcontrol,
 kdesktop, konqueror, libkonq4, tdebase-tdeio-plugins and tdm have our seven
 fixes, and tdebase-trinity-bin and kfind come along because the others need
-them at exactly their own version. All eight go together. Built and not
-installed; the ml350 has the older pre1132 and would take the rest of
-tdebase up to pre1139 with them. Run from the packages, Trinity's of the same
+them at exactly their own version. All eight go together. The rest of tdebase may stay
+at the version it is, pre1132 on the ml350. Run from the packages, Trinity's of the same
 version beside ours:
 
     check                                        Trinity's   ours
@@ -1177,6 +1188,10 @@ It adds a file, and Trinity's packages list theirs one by one, so cmake
 installed it and konqueror-trinity left it out without a word. `NEW_FILES`
 in the recipe names it and checks that it arrives. PR 6's text says that
 `konqueror-trinity.install` in TDE's packaging repository needs the line.
+
+**lisa-trinity 14.2.0~pre268-0debian13.0.0+13+vibes1** lets go of the pipe it
+is started on, where Trinity's holds it, and its upgrade took emerge 5 and 9
+seconds on the two machines where it once hung for an hour (finding 15).
 
 **libr1 14.2.0~pre14-0debian13.0.0+11+vibes1** is for the machine that
 builds; see finding 7.
@@ -2969,15 +2984,11 @@ not by that tool.
 
 ## Open questions
 
-- Which of our packages are delivered, where, and when (2026-12-17, the
-  holder's; all are built and tested as far as a nested display reaches):
-  kmix into debrepo, and so to the ml350 and funklapthai, recommended after a
-  session on acemagic-s1; tdepowersave on funklapthai, the first laptop that
-  can show the lid paths, at a time `few` agrees to; tdelibs14 and the eight
-  of tdebase on acemagic-s1 first, where a login, a lock and a logout would
-  test what no nested display can, tdm above all.
-- Whether kmix's slider should go down to 0 during a mute by volume
-  (finding 17, the holder's). Recommended: no.
+- When our packages go into debrepo (2026-12-17). The holder said yes for
+  kmix, and then that the ml350 gets all of them just before its next reboot.
+  It upgrades from debrepo, so publishing waits for that. Until then an
+  upgrade of acemagic-s1 or funklapthai takes Trinity's next versions over
+  ours.
 - Whether the tdepowersave **lock layer** is patched or replaced. Findings
   4 and 5 are defensible upstream fixes; swapping DCOP for logind is the
   opinionated change that may not be welcome upstream, and it is the one

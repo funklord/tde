@@ -63,7 +63,7 @@ check "sftp: and keeps its date" "$(stat -c %y /tmp/data/copy 2> /dev/null | cut
 
 check "mime: a folder opens in Konqueror" \
 	"$(XDG_CURRENT_DESKTOP=TDE XDG_DATA_DIRS=/opt/trinity/share:/usr/share XDG_CONFIG_DIRS=/etc/xdg \
-		gio mime inode/directory | sed -n '1s/.*: //p' | grep -c -i cervisia)" 0
+		gio mime inode/directory 2>&1 | sed -n '1s/.*: //p')" tde-kfmclient_dir.desktop
 check "tdm: the session class is set" "$(grep -c 'XDG_SESSION_CLASS=user' /opt/trinity/bin/tdm)" 1
 echo "$failed failed"
 exit $failed
