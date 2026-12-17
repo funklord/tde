@@ -13,6 +13,7 @@ Redirect them to /dev/null after the greeting, as daemon(3) does. Done
 in lisa and reslisa alike.
 
 (cherry picked from commit f0baa13adf611ed0562f53a6b517bc433fb22941)
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  lanbrowsing/lisa/main.cpp       | 17 +++++++++++++++++
  lanbrowsing/lisa/strictmain.cpp | 17 +++++++++++++++++

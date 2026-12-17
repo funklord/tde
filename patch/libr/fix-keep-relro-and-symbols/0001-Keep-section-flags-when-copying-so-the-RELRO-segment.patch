@@ -29,6 +29,8 @@ a TDE binary carrying libr resources, both clearing and writing a
 resource. Each output keeps GNU_RELRO, the program headers and section
 table match the input apart from the resource section, written
 resources read back, and the programs run or load.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  src/libr-bfd.c | 20 +++++++-------------
  1 file changed, 7 insertions(+), 13 deletions(-)

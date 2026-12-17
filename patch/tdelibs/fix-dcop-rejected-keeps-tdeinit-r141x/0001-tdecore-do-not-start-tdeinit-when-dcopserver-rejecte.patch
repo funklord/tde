@@ -28,6 +28,8 @@ Reproduced on a nested display with stock TDE 14.2: kdialog run
 without XDG_RUNTIME_DIR left both tdeinit sockets refusing connections
 and tdelauncher gone from DCOP. With this change the same run is
 rejected by dcopserver and the session keeps its tdeinit and launcher.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  tdecore/tdeapplication.cpp | 58 ++++++++++++++++++++++++++++++++++++++
  1 file changed, 58 insertions(+)

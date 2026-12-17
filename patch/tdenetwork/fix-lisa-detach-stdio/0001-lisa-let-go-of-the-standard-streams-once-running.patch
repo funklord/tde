@@ -11,6 +11,8 @@ package manager that reads dpkg's output through a pipe.
 
 Redirect them to /dev/null after the greeting, as daemon(3) does. Done
 in lisa and reslisa alike.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  lanbrowsing/lisa/main.cpp       | 17 +++++++++++++++++
  lanbrowsing/lisa/strictmain.cpp | 17 +++++++++++++++++

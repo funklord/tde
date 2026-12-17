@@ -22,6 +22,8 @@ applyDisplayConfiguration(), called from applyHotplugRules()); with
 this change it applies the profile's first screen and exits 0. The
 same file built unpatched still crashes, and a 16-screen profile
 applies the same before and after.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  tderandr/libtderandr.cpp | 19 ++++++++++++-------
  1 file changed, 12 insertions(+), 7 deletions(-)

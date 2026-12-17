@@ -7,12 +7,12 @@ locking it drives.
 The product of this project is **patches to upstream TDE**, plus this file.
 It builds nothing of its own.
 
-## Where this stands (2026-11-19)
+## Where this stands (2026-12-17)
 
 All work is committed and pushed. The patches are in `patch/`, and the
-PR text is in `pr-descriptions.md` (PRs 1 to 21). None is submitted
+PR text is in `pr-descriptions.md` (PRs 1 to 22). None is submitted
 upstream. None is installed on `ml350g6-01`, which runs stock TDE 14.2
-preview.
+preview; kmix is on acemagic-s1.
 
 The latest work is on display configuration. Findings 12 to 14 and the
 Displays module's mirror option are under *Confirmed findings* and
@@ -21,12 +21,10 @@ Finding 8's docking policy can now be set entirely in TDE's own UI.
 
 What is open, and what each waits on:
 
-- **Submitting upstream:** Gitea access and the holder's sign-off.
-  PRs 8 to 10 and 13 to 20 carry none. PRs 11 and 12 carry an earlier
-  sign-off that the holder should confirm.
-- **Installing here:** root, disk space for a 14.2 package build (`/`
-  and `/home` both have under 4 GB free), or the holder's go-ahead to
-  run the built programs in the live session.
+- **Submitting upstream:** Gitea access. The holder signed off on all of
+  them on 2026-12-17, and `make patches` says whether they still apply.
+- **Installing here:** the holder's word. Packages are built without root
+  now (*Our own builds of Trinity packages*); kmix is the first.
 - **The holder's decisions:** finding 3, the lock layer (see *Open
   questions*), and the panel-off questions under *Switching off the
   internal panel*.
@@ -1002,8 +1000,8 @@ starts lisa does.
 `f0baa13a`) and its `-r141x` twin (`5e724fa9`, cherry-picked, the same
 hunks). Both point the three streams at `/dev/null` after the greeting,
 as daemon(3) does. Exported to
-`patch/tdenetwork/fix-lisa-detach-stdio{,-r141x}/`, not submitted:
-Signed-off-by is the holder's. The emerge side was fixed in apt-emerge
+`patch/tdenetwork/fix-lisa-detach-stdio{,-r141x}/` (PR 22), not
+submitted. The emerge side was fixed in apt-emerge
 (`ac6f247`).
 
 **Run** with `test/lisa-detach`. It builds lisa and reslisa from the
@@ -1086,7 +1084,8 @@ would agree with alsamixer. Open, see *Open questions*.
 kmixctrl on a nested display, with cards made of text files by an ALSA
 control plugin. No real card can be opened there. All checks pass, also
 under AddressSanitizer, and stock master fails 22 of the first 70. The `r14.1.x` twins
-have identical hunks and were built against 14.1.7, not run. They are packaged and installed on acemagic-s1; see *Our own builds of
+pass the same 74 checks, run with TDE 14.1.7's own libraries laid over
+`/opt/trinity` by `in-root` (`ROOT=`). They are packaged and installed on acemagic-s1; see *Our own builds of
 Trinity packages*.
 
 ### 18. kmix forgets the chosen master channel -- FIXED
@@ -1762,13 +1761,11 @@ paste. It is a separate file rather than a section here because it is an
 outbound artifact meant to be copied verbatim into a web form, with a
 different lifecycle from this record: once submitted it is history.
 
-**Nothing has been submitted, and two things block it.** There are no
+**Nothing has been submitted, and one thing blocks it.** There are no
 credentials for `mirror.git.trinitydesktop.org` on this machine -- no
 `.netrc`, no credential helper, and a push dry-run fails asking for a
-username. And TDE carries the DCO, so each commit needs a
-`Signed-off-by:` -- a statement about provenance that belongs to its
-author and to nobody else. `git commit --amend -s` on each of the six
-branches.
+username. The sign-offs TDE's DCO asks for were the other; the holder gave
+them on 2026-12-17.
 
 Verified 2026-09-06, after the self-review corrections: every backport
 still matches its master branch, which is what says the transplant changed

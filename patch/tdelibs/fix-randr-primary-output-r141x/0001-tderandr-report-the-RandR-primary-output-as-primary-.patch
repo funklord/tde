@@ -23,6 +23,8 @@ with RandR's primary on DUMMY0, readCurrentDisplayConfiguration()
 called DUMMY1 primary, and with it on DUMMY1, DUMMY0; with this change
 it names the same output as xrandr in both cases, and a lone output is
 still primary.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  tderandr/libtderandr.cpp | 7 +------
  1 file changed, 1 insertion(+), 6 deletions(-)

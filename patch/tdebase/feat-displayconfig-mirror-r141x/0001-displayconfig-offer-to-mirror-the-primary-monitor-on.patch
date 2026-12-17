@@ -28,6 +28,8 @@ revert timeout:
 - with both already at +0+0, the box shows ticked and Apply keeps them
   there, where the unchanged module re-laid them to a 1024x1360 screen;
 - unticking returns the second monitor to +1024+0.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  kcontrol/displayconfig/displayconfig.cpp    | 76 ++++++++++++++++++++-
  kcontrol/displayconfig/displayconfig.h      |  2 +

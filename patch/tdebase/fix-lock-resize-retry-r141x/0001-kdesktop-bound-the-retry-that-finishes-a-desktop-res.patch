@@ -38,7 +38,7 @@ Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
  2 files changed, 56 insertions(+), 4 deletions(-)
 
 diff --git a/kdesktop/lock/lockprocess.cpp b/kdesktop/lock/lockprocess.cpp
-index 776d3c50a..0aeab476b 100644
+index ade78a4a7..b7d2b8150 100644
 --- a/kdesktop/lock/lockprocess.cpp
 +++ b/kdesktop/lock/lockprocess.cpp
 @@ -209,6 +209,7 @@ LockProcess::LockProcess()
@@ -47,8 +47,8 @@ index 776d3c50a..0aeab476b 100644
  	mDialogControlLock(false),
 +	mResizeCloseAttempts(0),
  	mForceReject(false),
- 	currentDialog(NULL),
- 	mEnsureScreenHiddenTimer(NULL),
+ 	currentDialog(nullptr),
+ 	mEnsureScreenHiddenTimer(nullptr),
 @@ -1069,20 +1070,69 @@ void LockProcess::desktopResized()
  		resizeTimer = new TQTimer( this );
  		connect( resizeTimer, TQ_SIGNAL(timeout()), this, TQ_SLOT(doDesktopResizeFinish()) );

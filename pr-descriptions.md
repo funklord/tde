@@ -2,21 +2,11 @@
 
 Ready to paste into `mirror.git.trinitydesktop.org`. One per branch pair.
 
-**Before submitting**, check each commit carries your `Signed-off-by:` --
-TDE carries the DCO and that line is a statement about provenance that only
-its author can make. PRs 1 to 7 carry it since the re-export of
-2026-09-26. **PRs 8, 9 and 10, written 2026-11-12, PR 13, written
-2026-11-13, PRs 14 to 17, written 2026-11-18, PR 18, written
-2026-12-13, and PRs 19 and 20, written 2026-12-17, do not**, and need it
-added:
-
-    git commit --amend -s          # on each branch, master and r14.1.x
-
-PR 12's commit is 0008 re-anchored onto stock `master` (see its note), and
-it carries 0008's sign-off over unchanged. Confirm that is still yours to
-give for the re-anchored form. The same applies to PR 11's commit (0007),
-which gained six lines on 2026-11-13 under its existing sign-off: it now
-hides the Networking page when ncfg is absent.
+Every commit carries the holder's `Signed-off-by:`. TDE carries the DCO, and
+the holder confirmed it on 2026-12-17 for PRs 8 to 20 and lisa's, and for
+the changed forms of PRs 11 and 12. PR 21 and the amber light in PR 20 were
+written just after that answer. `make patches` checks that each series
+still applies upstream, so run it after `make upstream` before submitting.
 
 Each fix is developed on `master` and backported to `r14.1.x`; the
 diffstats match, which is what says the backport changed nothing. Whether
@@ -916,7 +906,7 @@ The installed package was also run on real kernel cards: `snd-dummy`,
 unplugged and plugged in again through sysfs.
 
 Not tested: a USB card pulled out by hand. The `r14.1.x` twin carries identical hunks
-and was built against TDE 14.1.7, but has not been run.
+and passes the same checks on TDE 14.1.7.
 
 ---
 
@@ -947,8 +937,8 @@ With the same plugin as PR 19: mute and unmute with two different channel
 levels, a level changed while muted, raised and lowered from outside, a
 control with a switch, one that is audible at its minimum, controls added
 while muted, KMix killed while muted, and `kmixctrl --save` and
-`--restore`. All pass, also with AddressSanitizer. The `r14.1.x` twin was
-built against TDE 14.1.7, but has not been run.
+`--restore`. All pass, also with AddressSanitizer. The `r14.1.x` twin
+passes them on TDE 14.1.7.
 
 ---
 
@@ -967,4 +957,28 @@ instead of when KMix quits. Independent of PRs 19 and 20.
 
 Choosing a channel in the dialog and restarting KMix: before, the first
 channel is the master again; after, the chosen one. The `r14.1.x` twin was
-resolved by hand, since that branch still says `kapp`, and has not been run.
+resolved by hand, since that branch still says `kapp`, and passes on 14.1.7.
+
+---
+
+## PR 22 -- tdenetwork: `fix/lisa-detach-stdio`
+
+**Title:** `lisa: let go of the standard streams once running`
+
+`lisa` and `reslisa` fork and call `setsid()`, but keep the stdin, stdout
+and stderr they were started with. Whatever reads the output of the script
+that starts them then waits until they exit. On two machines a package
+upgrade restarted lisa from its postinst, and the package manager, reading
+that script's output through a pipe, hung for an hour after the last
+package was installed. apt itself waits only for dpkg, so it does not show
+this.
+
+Both now point the three streams at `/dev/null` after their greeting, as
+`daemon(3)` does.
+
+### Testing
+
+lisa and reslisa were built from each branch and started with their stdout
+on a pipe, in a user, network and PID namespace. With this change the pipe
+closes once they run, on `master` and on `r14.1.x`. Before it, it stays open
+until they are ended.

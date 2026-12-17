@@ -24,6 +24,7 @@ Only local directories are offered, as the specification's file URL
 requires.
 
 Link: https://www.freedesktop.org/wiki/Specifications/XDS/
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  libkonq/konq_operations.cpp | 98 +++++++++++++++++++++++++++++++++++++
  1 file changed, 98 insertions(+)

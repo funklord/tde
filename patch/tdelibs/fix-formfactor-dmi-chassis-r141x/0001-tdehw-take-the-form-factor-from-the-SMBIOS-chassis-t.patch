@@ -22,6 +22,8 @@ Two consumers were checked: the hardware manager's properties dialog,
 which already displays every value including Server, and tdepowersave's
 isLaptop(). Nothing tests for Desktop, so a server now reported as
 Server loses nothing.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  tdecore/tdehw/tdehardwaredevices.cpp | 52 +++++++++++++++++++++++++---
  1 file changed, 47 insertions(+), 5 deletions(-)

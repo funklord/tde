@@ -20,6 +20,8 @@ only when the server sent one (SSH_FILEXFER_ATTR_CREATETIME). An absent
 creation time is better left out than reported as 1970.
 
 The line came in with the backported slave in fd94618b.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  tdeioslave/sftp/tdeio_sftp.cpp | 18 ++++++++++++------
  1 file changed, 12 insertions(+), 6 deletions(-)

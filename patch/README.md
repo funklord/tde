@@ -132,7 +132,7 @@ newest commit from the export without any error.
 
 ## Before these go upstream
 
-Each commit needs a `Signed-off-by:` (TDE carries the DCO); that line is the
-author's to add. The series exported up to 2026-10-01 carry it; the sftp,
-tdelibs and libr series written 2026-11-12 do not. See
-`../pr-descriptions.md`.
+`make patches`, after `make upstream`, tries every series on the branch it is
+for and checks that each commit has its `Signed-off-by:`. A series that no
+longer applies is re-exported from a current base, and the added and removed
+lines are compared with the old ones.

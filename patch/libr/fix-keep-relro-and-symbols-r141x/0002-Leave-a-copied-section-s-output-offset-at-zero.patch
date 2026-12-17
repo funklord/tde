@@ -21,6 +21,8 @@ backtraces are what suffer.
 Set it to zero, as objcopy does. Tested as for the previous change: a
 rewritten file's .symtab, .dynsym, sections and program headers match
 the input, and gdb resolves main in it.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  src/libr-bfd.c | 6 +++++-
  1 file changed, 5 insertions(+), 1 deletion(-)

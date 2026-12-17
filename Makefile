@@ -5,10 +5,11 @@
 GITEA  = https://mirror.git.trinitydesktop.org/gitea/TDE
 CLONES = tdebase tdepowersave tdelibs libr tdenetwork tdemultimedia
 
-.PHONY: help upstream style style-source style-tool style-docs hooks
+.PHONY: help upstream patches style style-source style-tool style-docs hooks
 
 help:
 	@echo 'upstream  clone or fetch the TDE trees named in CLONES'
+	@echo 'patches   check that every series still applies upstream (after make upstream)'
 	@echo "style     run the shared gate over this project's own files"
 	@echo 'hooks     install tool/hooks/ into .git/hooks'
 
@@ -23,6 +24,11 @@ upstream:
 			echo "clone  $$r"; git clone "$(GITEA)/$$r.git" "$$r"; \
 		fi; \
 	done
+
+# Upstream moves under the series without a word: in November 2026 a sweep
+# from NULL to nullptr broke the context of two of them.
+patches:
+	./tool/check-patches.sh
 
 style: style-tool style-source style-docs
 

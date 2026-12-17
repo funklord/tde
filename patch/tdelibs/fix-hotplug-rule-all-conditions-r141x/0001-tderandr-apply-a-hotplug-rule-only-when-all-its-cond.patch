@@ -28,16 +28,18 @@ applied the docked profile; after, the first applies nothing and the
 second the laptop profile. A rule that fully holds, a rule that does
 not hold at all, and a complete laptop/docked pair with the second
 output connected behave the same before and after.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  tderandr/libtderandr.cpp | 41 ++++++++++++++++++++++------------------
  1 file changed, 23 insertions(+), 18 deletions(-)
 
 diff --git a/tderandr/libtderandr.cpp b/tderandr/libtderandr.cpp
-index 1900f8503..4fba0b80a 100644
+index c02518552..36a7ef5b1 100644
 --- a/tderandr/libtderandr.cpp
 +++ b/tderandr/libtderandr.cpp
 @@ -1057,31 +1057,36 @@ void KRandrSimpleAPI::applyHotplugRules(TQString kde_confdir) {
- 	SingleScreenData *screendata = NULL;
+ 	SingleScreenData *screendata = nullptr;
  	HotPlugRulesList::Iterator it;
  	for (it=rules.begin(); it != rules.end(); ++it) {
 -		// Compare each rule against the current display configuration
@@ -91,6 +93,3 @@ index 1900f8503..4fba0b80a 100644
  			bestRuleMatchCount = matchCount;
  			bestRule = rule.profileName;
  		}
--- 
-2.47.3
-
