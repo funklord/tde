@@ -10,7 +10,7 @@ It builds nothing of its own.
 ## Where this stands (2026-11-19)
 
 All work is committed and pushed. The patches are in `patch/`, and the
-PR text is in `pr-descriptions.md` (PRs 1 to 20). None is submitted
+PR text is in `pr-descriptions.md` (PRs 1 to 21). None is submitted
 upstream. None is installed on `ml350g6-01`, which runs stock TDE 14.2
 preview.
 
@@ -42,6 +42,7 @@ What is open, and what each waits on:
     project.md          this file -- authoritative over the code
     code-style.md       copied from the global source
     Makefile            upstream / style / hooks; there is nothing to compile
+    package/            our builds of Trinity packages, for debrepo
     tool/               the shared style gate and git hooks
     tdebase/            upstream clone, not tracked here
     tdepowersave/       upstream clone, not tracked here
@@ -1057,10 +1058,6 @@ The note blamed a 50 ms poll with a 10 ms timeout in the GUI thread. That
 timer does not run for ALSA: `needsPolling()` is false and a socket
 notifier calls the read, so it costs nothing while idle. Left alone.
 
-Seen, not fixed (read, not run): *Select Master Channel* writes
-`UseDefaultMaster` to the top of `kmixrc`, and kmix reads it from
-`[General]`, so choosing a master should not survive a restart.
-
 ### 17. kmix cannot mute a control without a switch -- FIXED
 
 Reported 2026-12-16 (~/claude; the holder wants it done in kmix). The
@@ -1078,12 +1075,52 @@ taken away, so quitting or a crash does not lose it.
 softvol reports -51 dB and `mute=0` at its minimum, though it is silent
 there, so that test would have refused the one control this is for.
 
+**Its light is amber, not green** (the holder's idea, 2026-12-17), and dark
+when muted like the others, because other mixers show the volume at 0. The
+slider stays at the level the mute returns to. The holder asked whether it
+should go down as well. Against it: the level would be out of sight, and
+one notch of the wheel would end the mute at about 5 per cent. For it: kmix
+would agree with alsamixer. Open, see *Open questions*.
+
 **Both run** with `test/kmix-mixers` on master: the real kmix, applet and
 kmixctrl on a nested display, with cards made of text files by an ALSA
 control plugin. No real card can be opened there. All checks pass, also
-under AddressSanitizer, and stock master fails 22. The `r14.1.x` twins
-have identical hunks and were built against 14.1.7, not run. Neither is
-installed anywhere, and no real USB card was plugged.
+under AddressSanitizer, and stock master fails 22 of the first 70. The `r14.1.x` twins
+have identical hunks and were built against 14.1.7, not run. They are packaged and installed on acemagic-s1; see *Our own builds of
+Trinity packages*.
+
+### 18. kmix forgets the chosen master channel -- FIXED
+
+*Select Master Channel* wrote `UseDefaultMaster` to the top of `kmixrc`.
+Since tdemultimedia 2cc6752c kmix reads it from `[General]`, so it found
+the default there at every start and dropped the choice. Seen in the real
+dialog: Line chosen, PCM again after a restart.
+
+**Fixed** on `fix/kmix-master-setting` (from master, independent of the two
+above). The dialog uses `KMixSettings` as the rest does, and the channel is
+stored at once rather than when kmix quits. `test/kmix-mixers` clicks
+through the dialog and restarts kmix.
+
+## Our own builds of Trinity packages
+
+`package/<name>/` builds a Trinity package with our patches, for debrepo,
+which was made to carry them. The version is Trinity's with `+vibes1`.
+
+**kmix-trinity 14.2.0~pre197-0debian13.0.0+10+vibes1** (2026-12-17) has
+findings 16, 17 and 18. `make deb` takes Trinity's source package of the
+version installed here, whose commit is the one the branches start from,
+adds the patches and builds only kmix-trinity. That is enough: nothing asks
+for kmix at an exact version. The file list is the same as Trinity's.
+
+**Tested on acemagic-s1**, installed with emerge (plan equal to apt's, one
+upgrade, `dpkg --audit` silent). The installed files pass all 74 checks of
+`test/kmix-mixers/harness.sh` there. `real-card.sh` then ran it on the
+kernel's own cards: `snd-dummy` loaded, given a softvol-like control, muted,
+unplugged and plugged in again through sysfs. All 13 checks pass, and no
+control of the other cards changed. Nobody was logged in, so it has not been
+used in a whole desktop session yet, nor with a USB card pulled out by hand.
+
+Not published in debrepo: see *Open questions*.
 
 ## tdelauncher lost its socket -- FIXED
 
@@ -2875,6 +2912,12 @@ not by that tool.
 
 ## Open questions
 
+- Whether kmix-trinity `+vibes1` goes into debrepo, and so to the ml350 and
+  funklapthai at their next upgrade (2026-12-17, the holder's). Recommended:
+  yes, after it has been used in a session on acemagic-s1. The ml350's kmix
+  is only replaced on disk until it is restarted.
+- Whether kmix's slider should go down to 0 during a mute by volume
+  (finding 17, the holder's). Recommended: no.
 - Whether the tdepowersave **lock layer** is patched or replaced. Findings
   4 and 5 are defensible upstream fixes; swapping DCOP for logind is the
   opinionated change that may not be welcome upstream, and it is the one

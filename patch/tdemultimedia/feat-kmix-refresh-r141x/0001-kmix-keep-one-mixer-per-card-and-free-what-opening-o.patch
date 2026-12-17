@@ -19,6 +19,8 @@ The OSS and Sun backends now close their descriptor once only, as they are
 closed again when deleted.
 
 None of this mattered while mixers were opened once, at the start.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  kmix/mixer.cpp        | 32 ++++++++++++++++++++++++++++++++
  kmix/mixer.h          |  1 +

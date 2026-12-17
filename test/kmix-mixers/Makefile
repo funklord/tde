@@ -1,10 +1,11 @@
 # `make test` builds kmix from TDEMULTIMEDIA, as checked out, and runs
-# harness.sh on it: controls and cards that come and go, and muting a
-# control that has no switch. It fails on origin/master and passes on
-# feat/kmix-soft-mute. No real card is opened and nothing sounds; see
+# harness.sh on it: controls and cards that come and go, muting a control
+# that has no switch, and keeping the chosen master. It fails on
+# origin/master and passes on vibes/kmix, which has all the kmix branches. No real card is opened and nothing sounds; see
 # fake_card.c and harness.sh. `make asan` is the same with kmix built for
 # AddressSanitizer. Both fetch TDE's development packages into out/ (no
-# root, nothing installed).
+# root, nothing installed). real-card.sh, run on a test machine with
+# out/user_control beside it, checks an installed kmix against the kernel.
 TDEMULTIMEDIA ?= ../../tdemultimedia
 OUT            = out
 PACKAGES       = tde-cmake tdelibs14-trinity tdelibs14-trinity-dev \
@@ -28,6 +29,10 @@ $(OUT)/root/opt/trinity/include:
 $(OUT)/fake_card.so: fake_card.c
 		mkdir -p $(OUT)
 		$(CC) -Os -Wall -Wextra -fPIC -shared -DPIC -o $@ $< -lasound -ldl
+
+$(OUT)/user_control: user_control.c
+		mkdir -p $(OUT)
+		$(CC) -Os -Wall -Wextra -o $@ $< -lasound
 
 $(OUT)/applet_host: applet_host.cpp | root
 		./in-root $(CXX) -Os -w -o $@ $< -I/opt/trinity/include -I/usr/include/tqt3 \

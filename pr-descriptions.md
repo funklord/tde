@@ -912,7 +912,10 @@ changed, cards plugged in, unplugged and plugged in again, the last card
 removed, and a change under an open menu. All pass, also when built with
 AddressSanitizer, which reports the use after free in the code before.
 
-Not tested: a real USB card. The `r14.1.x` twin carries identical hunks
+The installed package was also run on real kernel cards: `snd-dummy`,
+unplugged and plugged in again through sysfs.
+
+Not tested: a USB card pulled out by hand. The `r14.1.x` twin carries identical hunks
 and was built against TDE 14.1.7, but has not been run.
 
 ---
@@ -929,7 +932,8 @@ window offered no mute.
 
 Such a control is now muted by setting its volume to the minimum. KMix
 keeps the level and shows it, and raising the volume elsewhere ends the
-mute. The card stays silent when KMix quits or crashes, so the level is
+mute. Its light is amber instead of green, since other mixers will show the
+volume at zero. The card stays silent when KMix quits or crashes, so the level is
 written to `kmixctrlrc` first. `kmixctrl --save` then stores that level and
 not zero.
 
@@ -945,3 +949,22 @@ control with a switch, one that is audible at its minimum, controls added
 while muted, KMix killed while muted, and `kmixctrl --save` and
 `--restore`. All pass, also with AddressSanitizer. The `r14.1.x` twin was
 built against TDE 14.1.7, but has not been run.
+
+---
+
+## PR 21 -- tdemultimedia: `fix/kmix-master-setting`
+
+**Title:** `kmix: remember the master channel the user has chosen`
+
+"Select Master Channel" wrote `UseDefaultMaster` to the default group of
+`kmixrc`. Since 2cc6752c KMix reads it from `[General]`, so it always found
+the default there and forgot the chosen channel at every start.
+
+The dialog now uses `KMixSettings` too, and the channel is stored at once
+instead of when KMix quits. Independent of PRs 19 and 20.
+
+### Testing
+
+Choosing a channel in the dialog and restarting KMix: before, the first
+channel is the master again; after, the chosen one. The `r14.1.x` twin was
+resolved by hand, since that branch still says `kapp`, and has not been run.

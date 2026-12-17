@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nabeel Sowan <nabeel@vibes.se>
+Date: Thu, 17 Dec 2026 19:31:58 +0100
+Subject: [PATCH] kmix: remember the master channel the user has chosen
+
+"Select Master Channel" wrote UseDefaultMaster to the default group of
+kmixrc. Since 2cc6752c KMix reads it from [General], so it always found
+the default there and forgot the chosen channel at every start.
+
+Use KMixSettings in the dialog too. The channel itself is stored at once,
+and not only when KMix quits.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
+---
+ kmix/dialogselectmaster.cpp | 5 ++---
+ kmix/kmixdockwidget.cpp     | 6 ++++--
+ 2 files changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/kmix/dialogselectmaster.cpp b/kmix/dialogselectmaster.cpp
+index 9b8a48e9..fcae2f96 100644
+--- a/kmix/dialogselectmaster.cpp
++++ b/kmix/dialogselectmaster.cpp
+@@ -35,6 +35,7 @@
+ #include <tdelocale.h>
+ 
+ #include "dialogselectmaster.h"
++#include "kmixsettings.h"
+ #include "mixdevice.h"
+ #include "mixer.h"
+ 
+@@ -102,9 +103,7 @@ void DialogSelectMaster::createWidgets(Mixer *ptr_mixer)
+ 
+ void DialogSelectMaster::show(Mixer *curr_mixer)
+ {
+-    tdeApp->config()->setGroup(nullptr);
+-    bool useDefaultMaster = tdeApp->config()->readBoolEntry("UseDefaultMaster", true);
+-    if (useDefaultMaster)
++    if (KMixSettings::useDefaultMaster())
+     {
+         m_defaultMaster->setChecked(true);
+     }
+diff --git a/kmix/kmixdockwidget.cpp b/kmix/kmixdockwidget.cpp
+index f15cd102..10c7934e 100644
+--- a/kmix/kmixdockwidget.cpp
++++ b/kmix/kmixdockwidget.cpp
+@@ -220,8 +220,6 @@ void KMixDockWidget::selectMaster()
+ void KMixDockWidget::handleNewMaster(bool defaultMaster, int soundcard_id, const TQString &channel_id)
+ {
+   //kdDebug(67100) << "KMixDockWidget::handleNewMaster() default master=" << defaultMaster << ", soundcard_id=" << soundcard_id << ", channel_id=" << channel_id << endl;
+-  tdeApp->config()->setGroup(0);
+-  tdeApp->config()->writeEntry("UseDefaultMaster", defaultMaster);
+   Mixer *mixer;
+   TQString channel = TQString::null;
+   if (defaultMaster)
+@@ -251,6 +249,10 @@ void KMixDockWidget::handleNewMaster(bool defaultMaster, int soundcard_id, const
+                    << soundcard_id << ", channel_id=" << channel_id << ")" << endl;
+     return; // can not happen
+   }
++  KMixSettings::setUseDefaultMaster(defaultMaster);
++  KMixSettings::setMasterMixer(mixer->id());
++  KMixSettings::setMasterMixerDevice(channel);
++  KMixSettings::writeConfig();
+   deleteMasterVolWidget();
+   m_mixer = mixer;
+   Mixer::setMasterCard(mixer->id()); // We must save this information "somewhere".

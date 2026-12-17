@@ -19,12 +19,20 @@ kmixctrl uses it too, and so --save stores that level and not zero.
 A minimum above -40 dB can still be heard. There the mute is not offered,
 in the tray menu and DCOP either. The limit is not "reported as mute",
 since a softvol is silent at its minimum and reports -51 dB.
+
+The mute light of such a control is amber instead of green, since other
+mixers will show its volume at zero.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  kmix/kmixdockwidget.cpp |   3 +-
+ kmix/mdwslider.cpp      |   6 +-
+ kmix/mixdevice.cpp      |   2 +
+ kmix/mixdevice.h        |   4 +
  kmix/mixer.cpp          |   4 +-
  kmix/mixer_alsa.h       |  13 ++++
- kmix/mixer_alsa9.cpp    | 167 +++++++++++++++++++++++++++++++++++++++-
- 4 files changed, 183 insertions(+), 4 deletions(-)
+ kmix/mixer_alsa9.cpp    | 168 +++++++++++++++++++++++++++++++++++++++-
+ 7 files changed, 194 insertions(+), 6 deletions(-)
 
 diff --git a/kmix/kmixdockwidget.cpp b/kmix/kmixdockwidget.cpp
 index ecdc21d6..7d3d1ef6 100644
@@ -47,6 +55,69 @@ index ecdc21d6..7d3d1ef6 100644
          }
      }
  }
+diff --git a/kmix/mdwslider.cpp b/kmix/mdwslider.cpp
+index 28f4d4cb..ea9b7ac2 100644
+--- a/kmix/mdwslider.cpp
++++ b/kmix/mdwslider.cpp
+@@ -226,12 +226,14 @@ void MDWSlider::createWidgets( bool showMuteLED, bool showRecordLED )
+ 		 {
+ 			 ledlayout->addStretch();
+ 			 // create mute LED
+-			 m_muteLED = new KLedButton( TQt::green, KLed::On, KLed::Sunken,
++			 // A mute that takes the volume down has another colour. Dark is muted either way.
++			 const bool byVolume = m_mixdevice->mutesByVolume();
++			 m_muteLED = new KLedButton( byVolume ? TQColor( 255, 160, 0 ) : TQColor( TQt::green ), KLed::On, KLed::Sunken,
+ 					 KLed::Circular, this, "MuteLED" );
+ 			 m_muteLED->setFixedSize( TQSize(16, 16) );
+ 			 m_muteLED->resize( TQSize(16, 16) );
+ 			 ledlayout->addWidget( m_muteLED );
+-			 TQToolTip::add( m_muteLED, i18n( "Mute" ) );
++			 TQToolTip::add( m_muteLED, byVolume ? i18n( "Mute (sets the volume to its minimum)" ) : i18n( "Mute" ) );
+ 			 connect( m_muteLED, TQ_SIGNAL(stateChanged(bool)), this, TQ_SLOT(toggleMuted()) );
+ 			 m_muteLED->installEventFilter( this );
+ 			 ledlayout->addStretch();
+diff --git a/kmix/mixdevice.cpp b/kmix/mixdevice.cpp
+index 243ae3d1..e81bb2e5 100644
+--- a/kmix/mixdevice.cpp
++++ b/kmix/mixdevice.cpp
+@@ -42,6 +42,7 @@ MixDevice::MixDevice( int num, Volume &vol, bool recordable, bool mute,
+ {
+     // Hint: "_volume" gets COPIED from "vol" due to the fact that the copy-constructor actually copies the volume levels.
+     _switch = false;
++    _mutesByVolume = false;
+     _recSource = false;
+     if( name.isEmpty() )
+ 	_name = i18n("unknown");
+@@ -67,6 +68,7 @@ MixDevice::MixDevice(const MixDevice &md) : TQObject()
+    _category = md._category;
+    _switch = md._switch;
+    _mute = md._mute;
++   _mutesByVolume = md._mutesByVolume;
+    _enumValues = md._enumValues;
+ }
+ 
+diff --git a/kmix/mixdevice.h b/kmix/mixdevice.h
+index 3a719e5d..71ad8466 100644
+--- a/kmix/mixdevice.h
++++ b/kmix/mixdevice.h
+@@ -62,6 +62,9 @@ SLIDER );
+       bool isEnum()          { return _category == MixDevice::ENUM; }
+       bool isMuted()         { return _volume.isMuted(); };
+       bool hasMute()         { return _mute; }
++      /// Whether muting takes the volume down, as there is no switch for it
++      bool mutesByVolume()   { return _mutesByVolume; }
++      void setMutesByVolume(bool value) { _mutesByVolume = value; }
+ 
+       void setMuted(bool value)            { _volume.setMuted( value ); };
+       void setVolume( int channel, int volume );
+@@ -101,6 +104,7 @@ SLIDER );
+       bool _recordable; // Can it be recorded?
+       bool _switch; // On/Off switch // !! remove
+       bool _mute; // Available mute option
++      bool _mutesByVolume;
+       bool _recSource; // Current rec status
+       DeviceCategory _category; //  category
+       TQString _name;   // Ascii channel name
 diff --git a/kmix/mixer.cpp b/kmix/mixer.cpp
 index 1167f2a6..f5cbf70c 100644
 --- a/kmix/mixer.cpp
@@ -101,7 +172,7 @@ index ff9bbc9b..4c225162 100644
  		typedef TQValueList<snd_mixer_selem_id_t *>AlsaMixerSidList;
  		AlsaMixerSidList mixer_sid_list;
 diff --git a/kmix/mixer_alsa9.cpp b/kmix/mixer_alsa9.cpp
-index 694587af..85962fac 100644
+index 694587af..104927d6 100644
 --- a/kmix/mixer_alsa9.cpp
 +++ b/kmix/mixer_alsa9.cpp
 @@ -35,6 +35,7 @@ extern "C"
@@ -122,7 +193,15 @@ index 694587af..85962fac 100644
  
  		if (cc == MixDevice::UNDEFINED )
  		{
-@@ -385,6 +389,7 @@ Mixer_ALSA::open()
+@@ -317,6 +321,7 @@ Mixer_ALSA::open()
+ 					   snd_mixer_selem_id_get_name( sid ),
+ 					   ct,
+ 					   cc );
++		md->setMutesByVolume( canPlay && mutesInSoftware( elem ) );
+ 		m_mixDevices.append( md );
+ 
+ 		if (!masterChosen && ct==MixDevice::VOLUME) {
+@@ -385,6 +390,7 @@ Mixer_ALSA::open()
  
      // return with success
      m_isOpen = true;
@@ -130,7 +209,7 @@ index 694587af..85962fac 100644
  
      /* setup for select on stdin and the mixer fd */
      if ((m_count = snd_mixer_poll_descriptors_count(_handle)) < 0) {
-@@ -549,6 +554,150 @@ TQString Mixer_ALSA::describeControls()
+@@ -549,6 +555,150 @@ TQString Mixer_ALSA::describeControls()
      return description;
  }
  
@@ -281,7 +360,7 @@ index 694587af..85962fac 100644
  bool Mixer_ALSA::haveControlsChanged()
  {
      return m_isOpen && describeControls() != m_controls;
-@@ -770,6 +919,14 @@ Mixer_ALSA::readVolumeFromHW( int mixerIdx, Volume &volume )
+@@ -770,6 +920,14 @@ Mixer_ALSA::readVolumeFromHW( int mixerIdx, Volume &volume )
  
  
  	// *** READ PLAYBACK VOLUMES *************
@@ -296,7 +375,7 @@ index 694587af..85962fac 100644
  	if ( snd_mixer_selem_has_playback_volume( elem ) && !volume.isCapture() )
  	{
  		int ret = snd_mixer_selem_get_playback_volume( elem, SND_MIXER_SCHN_FRONT_LEFT, &left );
-@@ -809,6 +966,10 @@ Mixer_ALSA::readVolumeFromHW( int mixerIdx, Volume &volume )
+@@ -809,6 +967,10 @@ Mixer_ALSA::readVolumeFromHW( int mixerIdx, Volume &volume )
  	    snd_mixer_selem_get_playback_switch( elem, SND_MIXER_SCHN_FRONT_LEFT, &elem_sw );
              volume.setMuted( elem_sw == 0 );
  	}
@@ -307,7 +386,7 @@ index 694587af..85962fac 100644
  
  	return 0;
  }
-@@ -829,7 +990,11 @@ Mixer_ALSA::writeVolumeToHW( int devnum, Volume& volume )
+@@ -829,7 +991,11 @@ Mixer_ALSA::writeVolumeToHW( int devnum, Volume& volume )
  	left = volume[ Volume::LEFT ];
  	right = volume[ Volume::RIGHT ];
  

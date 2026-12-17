@@ -155,6 +155,28 @@ is "kmix still runs" yes alive
 kdcop MainApplication-Interface quit
 is "kmix quits" no alive
 
+# A master chosen in the tray icon's dialog is kept. With no panel the icon
+# is a 22x22 window off the screen.
+rm "$CONFIG"/kmix*
+printf 'Test\n%s\n%s\n' "$PCM" "$LINE" | card 0
+start_kmix
+for w in $(xdotool search --pid $KMIX); do
+	xdotool getwindowgeometry "$w" | grep -q 'Geometry: 22x22' && icon=$w
+done
+xdotool windowmove "$icon" 500 20; sleep 0.5
+xdotool mousemove 510 30 click 3; sleep 0.5
+xdotool key Down Down Return; sleep 1
+xdotool mousemove 450 112 click 1; sleep 0.3	# Custom
+xdotool mousemove 273 195 click 1; sleep 0.3	# Line
+xdotool mousemove 480 331 click 1		# OK
+is "the master chosen is Line" 40 kdcop kmix volume
+kdcop MainApplication-Interface quit
+is "kmix quits" no alive
+start_kmix
+is "and after a restart" 40 kdcop kmix volume
+kdcop MainApplication-Interface quit
+is "kmix quits" no alive
+
 # Muting by volume. Master has no switch, like a softvol, and PCM has. "Quiet"
 # ends at -30 dB, which can be heard.
 rm "$CONFIG"/kmix*

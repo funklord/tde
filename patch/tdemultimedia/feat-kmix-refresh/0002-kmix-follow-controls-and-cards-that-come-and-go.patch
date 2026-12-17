@@ -26,6 +26,8 @@ anew, as a restart does.
 Only drivers that can list their devices are asked for new cards, which is
 ALSA. This continues what feat/kmix-dyn and feat/kmix/mixer-detection
 began for cards.
+
+Signed-off-by: Nabeel Sowan <nabeel@vibes.se>
 ---
  kmix/CMakeLists.txt     |   4 +-
  kmix/Makefile.am        |   6 +-

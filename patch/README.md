@@ -60,6 +60,9 @@ changes, re-export it rather than editing the patches by hand.
                                                  a switch; on top of
                                                  feat-kmix-refresh (run on
                                                  master)
+    tdemultimedia/fix-kmix-master-setting{,-r141x}/ kmix remembers the chosen
+                                                 master channel; stands alone
+                                                 (run on master)
 
 Each tdebase branch is a single commit, exported for both the master and
 the r14.1.x line. As with tdepowersave, the r141x side is the one built and
