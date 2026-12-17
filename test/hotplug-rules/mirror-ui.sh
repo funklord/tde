@@ -41,6 +41,8 @@ while [ $n -lt 20 ]; do
 	n=$((n + 1)); sleep 0.5
 done
 export DISPLAY=:8 HOME=$R/home TDEHOME=$R/tdehome PATH=/opt/trinity/bin:$PATH
+# A TDE login sets these; without them no module is found.
+export XDG_CONFIG_DIRS=/opt/trinity/etc/xdg:/etc/xdg XDG_DATA_DIRS=/opt/trinity/share:/usr/share
 [ -n "${STAGE:-}" ] && export TDEDIRS=$STAGE:/opt/trinity
 xrandr --newmode 800x600t 40.00 800 840 968 1056 600 601 605 628 +hsync +vsync
 xrandr --addmode DUMMY1 800x600t
@@ -51,9 +53,13 @@ sleep 2
 # Without kded: its low-disk warning would cover the module.
 tdeinit --no-kded > "$R/tdeinit.log" 2>&1
 sleep 4
+# The module is looked up in TDE's service cache. On a busy machine that may
+# not be there yet when tdecmshell asks, so it is built first.
+timeout 60 tdebuildsycoca --noincremental > "$R/sycoca.log" 2>&1
 env ${KSHIM:+LD_PRELOAD=$KSHIM} tdecmshell displayconfig > "$R/kcm.log" 2>&1 &
 sleep 10
 K=$(pgrep -n tdecmshell)
+[ -n "$K" ] || { echo "  the module did not start, so this proves nothing: $(tail -1 "$R/kcm.log")"; exit 2; }
 grep -o '/[^ ]*kcm_displayconfig\.so' /proc/$K/maps | sort -u | sed 's/^/  module: /'
 snap() { import -window root "$R/$1.png" 2>/dev/null; }
 xdotool key alt+e; sleep 1                              # enable display control

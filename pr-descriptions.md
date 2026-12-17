@@ -357,6 +357,12 @@ Verified by building into a staging prefix and putting it ahead in
 answer instead: the query returns the file manager with the staged tree
 present and Cervisia without it.
 
+**The Debian packaging needs a line as well.** `konqueror-trinity.install` in
+`TDE/tde-packaging` names every file, so without this one the list is built
+and left out of the package:
+
+    debian/tmp/opt/trinity/share/applications/tde-mimeapps.list
+
 ---
 
 ## PR 7 -- tdepowersave: the autosuspend cancel-on-activity fix

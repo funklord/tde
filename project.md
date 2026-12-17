@@ -1155,6 +1155,29 @@ shim:
 It asks for `libeudev1` where Trinity's asks for `libudev1`, because it is
 built on Devuan. All three desktops have it; a Debian machine would not.
 
+**tdebase, 14.2.0~pre1139-0debian13.0.0+39+vibes1** (2026-12-17): kcontrol,
+kdesktop, konqueror, libkonq4, tdebase-tdeio-plugins and tdm have our seven
+fixes, and tdebase-trinity-bin and kfind come along because the others need
+them at exactly their own version. All eight go together. Built and not
+installed; the ml350 has the older pre1132 and would take the rest of
+tdebase up to pre1139 with them. Run from the packages, Trinity's of the same
+version beside ours:
+
+    check                                        Trinity's   ours
+    smoke.sh: the locker's FIFOs are the user's  none        both
+    smoke.sh: a file copied over sftp is dated   1970        2020, as it was
+    smoke.sh: a folder opens in                  Cervisia    Konqueror
+    smoke.sh: tdm sets the session class         no          yes
+    test/xds-drop: the dropped file is saved     no          yes
+    mirror-ui.sh: a mirror survives Apply        no          yes
+    mirror-ui.sh: tick and untick                no box      as designed
+
+**The folder fix was missing from the first build, and would be upstream.**
+It adds a file, and Trinity's packages list theirs one by one, so cmake
+installed it and konqueror-trinity left it out without a word. `NEW_FILES`
+in the recipe names it and checks that it arrives. PR 6's text says that
+`konqueror-trinity.install` in TDE's packaging repository needs the line.
+
 **libr1 14.2.0~pre14-0debian13.0.0+11+vibes1** is for the machine that
 builds; see finding 7.
 
@@ -2946,14 +2969,13 @@ not by that tool.
 
 ## Open questions
 
-- Whether kmix-trinity `+vibes1` goes into debrepo, and so to the ml350 and
-  funklapthai at their next upgrade (2026-12-17, the holder's). Recommended:
-  yes, after it has been used in a session on acemagic-s1. The ml350's kmix
-  is only replaced on disk until it is restarted.
-- Whether tdepowersave-trinity `+vibes1` is installed on funklapthai
-  (2026-12-17, the holder's). It is the first laptop here that can run it,
-  and the only way to the lid paths nobody has tested since the Dell was
-  retired. `few` uses it every day, so they should agree to a time.
+- Which of our packages are delivered, where, and when (2026-12-17, the
+  holder's; all are built and tested as far as a nested display reaches):
+  kmix into debrepo, and so to the ml350 and funklapthai, recommended after a
+  session on acemagic-s1; tdepowersave on funklapthai, the first laptop that
+  can show the lid paths, at a time `few` agrees to; tdelibs14 and the eight
+  of tdebase on acemagic-s1 first, where a login, a lock and a logout would
+  test what no nested display can, tdm above all.
 - Whether kmix's slider should go down to 0 during a mute by volume
   (finding 17, the holder's). Recommended: no.
 - Whether the tdepowersave **lock layer** is patched or replaced. Findings

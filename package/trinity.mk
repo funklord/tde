@@ -7,7 +7,10 @@
 #   VIBES, DATE               our revision of it, and when it was raised
 #   PATCHES                   the patches, in order
 #   RULES                     sed expressions for debian/rules, if any
-#   ALL_NEEDS                 set where the few packages in NEEDS will not do:
+#   NEW_FILES                 package:/path of each file a patch adds. Trinity's
+#                             packages list their files, so one that is not
+#                             named is left out, and nothing says so
+#   ALL_NEEDS                set where the few packages in NEEDS will not do:
 #                             all that apt names for the source is unpacked
 #
 # No root, and nothing is installed: what the build needs is unpacked into
@@ -55,6 +58,8 @@ deb: out/root/opt/trinity/include
 	awk -v RS= -v ORS='\n\n' 'NR == 1 || /^Package: ($(subst $(SPACE),|,$(strip $(BINARY))))\n/' $(TREE)/debian/control > out/control
 	mv out/control $(TREE)/debian/control
 	sed -i -e '' $(RULES) $(TREE)/debian/rules
+	set -e; for f in $(NEW_FILES); do \
+	    echo "debian/tmp$${f#*:}" >> $(TREE)/debian/$${f%%:*}.install; done
 	{ printf '$(SOURCE) (%s) excalibur; urgency=low\n\n' '$(VERSION)'; \
 	  printf '  * Only $(BINARY), with the patches of ~/src/tde:\n'; \
 	  sed -n 's/^Subject: \[PATCH[^]]*\] /    - /p' $(PATCHES); \
@@ -76,6 +81,7 @@ deb: out/root/opt/trinity/include
 	set -e; for b in $(BINARY); do \
 	    dpkg-deb -c out/deb/$${b}_$(UPSTREAM)+vibes$(VIBES)_*.deb | awk -v b=$$b '{print b, $$6}'; done | sort > out/files.ours
 	set -e; for b in $(BINARY); do grep -q "^$$b " out/files.theirs; done
+	set -e; for f in $(NEW_FILES); do grep -qx "$${f%%:*} \.$${f#*:}" out/files.ours; done
 	@if comm -23 out/files.theirs out/files.ours | grep .; then \
 	    echo "these files of Trinity's are missing from our package" >&2; exit 1; fi
 	ls -l out/deb
