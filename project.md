@@ -1103,7 +1103,11 @@ through the dialog and restarts kmix.
 ## Our own builds of Trinity packages
 
 `package/<name>/` builds a Trinity package with our patches, for debrepo,
-which was made to carry them. The version is Trinity's with `+vibes1`.
+which was made to carry them. The version is Trinity's with `+vibes1`. The
+recipe is `package/trinity.mk`. It needs no root: the headers and tools are
+unpacked and laid over `/usr` and `/opt` in a mount namespace. It fails if a
+file of Trinity's is missing from ours, because tdepowersave's first build
+came out with 23 of 320 files and still succeeded.
 
 **kmix-trinity 14.2.0~pre197-0debian13.0.0+10+vibes1** (2026-12-17) has
 findings 16, 17 and 18. `make deb` takes Trinity's source package of the
@@ -1120,6 +1124,12 @@ control of the other cards changed. Nobody was logged in, so it has not been
 used in a whole desktop session yet, nor with a USB card pulled out by hand.
 
 Not published in debrepo: see *Open questions*.
+
+**tdepowersave-trinity 14.2.0~pre94-0debian13.0.0+6+vibes1** (2026-12-17) has
+the whole lid series, 13 commits. It is built and not installed. `smoke.sh`
+starts the packaged program on an Xvfb with the system bus hidden, checks
+that it is the package's and not the installed one, and opens its settings.
+It is for a laptop, which here is funklapthai, in daily use by `few`.
 
 ## tdelauncher lost its socket -- FIXED
 
@@ -2913,6 +2923,10 @@ not by that tool.
   funklapthai at their next upgrade (2026-12-17, the holder's). Recommended:
   yes, after it has been used in a session on acemagic-s1. The ml350's kmix
   is only replaced on disk until it is restarted.
+- Whether tdepowersave-trinity `+vibes1` is installed on funklapthai
+  (2026-12-17, the holder's). It is the first laptop here that can run it,
+  and the only way to the lid paths nobody has tested since the Dell was
+  retired. `few` uses it every day, so they should agree to a time.
 - Whether kmix's slider should go down to 0 during a mute by volume
   (finding 17, the holder's). Recommended: no.
 - Whether the tdepowersave **lock layer** is patched or replaced. Findings

@@ -10,7 +10,7 @@ TDEMULTIMEDIA ?= ../../tdemultimedia
 OUT            = out
 PACKAGES       = tde-cmake tdelibs14-trinity tdelibs14-trinity-dev \
                  libtqt3-mt libtqt3-mt-dev libtqt3-headers tqt3-dev-tools \
-                 libdbus-1-tqt libdbus-1-tqt-dev libdbus-1-dev
+                 libdbus-1-tqt0 libdbus-1-tqt-dev libdbus-1-dev
 IN_ROOT        = timeout 900 ./in-root env PATH=/opt/trinity/bin:$(PATH) \
                  PKG_CONFIG_PATH=/opt/trinity/lib/pkgconfig ASAN_OPTIONS=detect_leaks=0
 CMAKE_ARGS     = -S $(TDEMULTIMEDIA) -DCMAKE_INSTALL_PREFIX=/opt/trinity \

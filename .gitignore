@@ -48,5 +48,5 @@ __pycache__/
 # Fetched, built and written by test/kmix-mixers.
 /test/kmix-mixers/out/
 
-# Fetched and built by package/kmix-trinity.
-/package/kmix-trinity/out/
+# Fetched and built by package/*/.
+/package/*/out/
