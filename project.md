@@ -602,8 +602,15 @@ resource. Resources read back, the programs run or load, and gdb
 resolves `main`. The committed `libr-bfd.c` is byte-identical to the
 tested file on both lines.
 
-**What it does not reach:** a full TDE package build through tdelfeditor
-itself, and armhf, where `.ARM.attributes` was once special-cased.
+**A whole build through it (2026-12-17).** `package/libr1` builds the fixed
+library, with the same 26 exported symbols as Trinity's. kmix compiled by
+TDE's own cmake with that libr1 in place keeps `GNU_RELRO` in the program,
+its library and the applet, and passes all 74 checks of `test/kmix-mixers`.
+Our kmix package, linked with the same `-z relro` through the stock libr1,
+has it in none. So a fixed libr1 on the machine that builds is enough;
+installing it elsewhere changes nothing already built.
+
+**What it does not reach:** armhf, where `.ARM.attributes` was once special-cased.
 Passing the input flags unchanged is what that special case already did,
 so armhf now gets the same treatment rather than a new one.
 
@@ -1130,6 +1137,26 @@ the whole lid series, 13 commits. It is built and not installed. `smoke.sh`
 starts the packaged program on an Xvfb with the system bus hidden, checks
 that it is the package's and not the installed one, and opens its settings.
 It is for a laptop, which here is funklapthai, in daily use by `few`.
+
+**tdelibs14-trinity 14.2.0~pre456-0debian13.0.0+41+vibes1** (2026-12-17) has
+the five tdelibs fixes: form factor, hotplug rules, profile bounds, primary
+output, and the launcher takeover. It is built and not installed. Its files,
+owners and modes are those of Trinity's package, all 140 shared objects
+export the same symbols, and the 45 tests Trinity's build runs pass.
+`package/as-installed` lays an unpacked package over `/opt/trinity` in a
+mount namespace, so the test harnesses start the package itself, with no
+shim:
+
+    harness                     Trinity's             ours
+    test/hotplug-rules          5 of 10 right         10 of 10
+    test/tdeinit-takeover       launcher taken over   launcher survives
+      with no session yet       (2026-12-13) starts   starts
+
+It asks for `libeudev1` where Trinity's asks for `libudev1`, because it is
+built on Devuan. All three desktops have it; a Debian machine would not.
+
+**libr1 14.2.0~pre14-0debian13.0.0+11+vibes1** is for the machine that
+builds; see finding 7.
 
 ## tdelauncher lost its socket -- FIXED
 

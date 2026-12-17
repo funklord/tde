@@ -1,0 +1,18 @@
+#!/bin/sh
+# as-installed DIR CMD... -- run CMD where the package unpacked in DIR looks
+# installed: it is laid over /usr and /opt/trinity in a mount namespace, which
+# ends with CMD. Nothing on the machine changes. A test harness that starts
+# what is in /opt/trinity then tests the package, without installing it.
+#
+#	dpkg-deb -x tdelibs14-trinity/out/deb/tdelibs14-trinity_*.deb out/unpacked
+#	./as-installed out/unpacked ../test/tdeinit-takeover/harness.sh package
+set -eu
+PACKAGE=$(cd "$1" && pwd)
+CALLER_UID=$(id -u) CALLER_GID=$(id -g)
+export PACKAGE CALLER_UID CALLER_GID
+shift
+[ -d "$PACKAGE/opt/trinity" ] || { echo "as-installed: no /opt/trinity in $PACKAGE" >&2; exit 1; }
+exec unshare -r -m sh -c '
+	[ ! -d "$PACKAGE/usr" ] || mount -t overlay overlay -o "lowerdir=$PACKAGE/usr:/usr" /usr
+	mount -t overlay overlay -o "lowerdir=$PACKAGE/opt/trinity:/opt/trinity" /opt/trinity
+	exec unshare --user --map-user="$CALLER_UID" --map-group="$CALLER_GID" "$@"' as-installed "$@"
