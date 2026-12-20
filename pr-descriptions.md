@@ -2,7 +2,7 @@
 
 Ready to paste into `mirror.git.trinitydesktop.org`. One per branch pair.
 
-Every commit but those of PRs 23 to 26 carries the holder's
+Every commit but those of PRs 23 to 28 carries the holder's
 `Signed-off-by:`. TDE carries the DCO, and
 the holder confirmed it on 2026-12-17 for PRs 8 to 20 and lisa's, and for
 the changed forms of PRs 11 and 12. PR 21 and the amber light in PR 20 were
@@ -1072,3 +1072,47 @@ has worked since.
 ### Testing
 
 Compiled, on `master` and on `r14.1.x`.
+
+---
+
+## PR 27 -- tdebase: `fix/kdesktop-trim-after-render`
+
+**Title:** `kdesktop: give back the memory a background took to draw`
+
+Drawing a background takes several images of the size of the screen. kdesktop
+frees them, but glibc raises its threshold for returning memory when large
+blocks are freed, and keeps tens of megabytes until the next background. On
+one desktop 57 of kdesktop's 65 MB were that, after ten days.
+
+`malloc_trim()` is now called once the renderer is cleaned up, where the C
+library is glibc.
+
+### Testing
+
+On an Xvfb of 3440x1440, with the background changed once: kdesktop keeps 8 MB
+where it kept 37. The `r14.1.x` twin has the same changed lines and compiles
+against 14.1.7's headers.
+
+---
+
+## PR 28 -- tqt: `fix/xim-close-on-last-context`
+
+**Title:** `Close the X input method when its last context is gone`
+
+When the last window that had the focus closes, TQt forgets the X input method
+without closing it, and opens another for the next window. A comment says that
+`XCloseIM()` read freed memory, and that a small leak was preferred. The input
+method holds libX11's compose table today, about 415 KB in a UTF-8 locale, and
+it is lost again each time. A `tdeio_uiserver` running for eight days held 42.
+
+`XCloseIM()` is now called, after the last context has been destroyed.
+`close_xim()` is left alone, since Xlib is destroying the input method itself
+when that is called.
+
+### Testing
+
+A program that opens and closes 60 dialogs grew from 2.6 to 27 MB, and now stays
+at 2.6. valgrind reports no invalid access over the same 60. A character
+composed with Multi_key is typed right in the first and in the last dialog,
+also with `uim-xim` as the XIM server. The `r14.1.x` twin has the same changed
+lines and was not compiled.

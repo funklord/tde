@@ -61,7 +61,8 @@ in one person's packages.
 - **Long sessions stay small.** The window manager kept an opacity value
   for every pixel of each window that has a shadow, some 250 MB on a large
   screen with thirty windows; it now keeps the shadow's own. The keyboard
-  light daemon queued every press of Shift for ever. And the session's
+  light daemon queued every press of Shift for ever. TQt lost 415 KB in
+  every program whose last dialog closed. And the session's
   log no longer gets lines for every closed window and changed directory.
 - **Mirrored monitors.** The Displays module can show the primary
   monitor's image on another monitor, for a projector or a docked

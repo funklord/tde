@@ -38,6 +38,12 @@ changes, re-export it rather than editing the patches by hand.
     tdebase/fix-systemdirnotify-log-noise{,-r141x}/
                                                  kded no longer logs every
                                                  directory change (compiled)
+    tdebase/fix-kdesktop-trim-after-render{,-r141x}/
+                                                 kdesktop returns the memory a
+                                                 background took (run on master)
+
+    tqt/fix-xim-close-on-last-context{,-r141x}/  TQt closes the input method it
+                                                 is done with (run on master)
 
     tdelibs/fix-formfactor-dmi-chassis{,-r141x}/ form factor from the SMBIOS
                                                  chassis type (run on master)

@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nabeel Sowan <nabeel@vibes.se>
+Date: Sun, 20 Dec 2026 18:04:41 +0100
+Subject: [PATCH] kdesktop: give back the memory a background took to draw
+
+Drawing a background takes several images of the size of the screen. They
+are freed after it, but glibc raises its threshold for returning memory
+when large blocks are freed, so tens of megabytes stay with kdesktop until
+the next background, which may be days away. On one desktop 57 of its 65
+MB were that, after ten days.
+
+Call malloc_trim() once the renderer is cleaned up. On a screen of
+3440x1440, kdesktop keeps 8 MB after the background is changed, where it
+kept 37.
+---
+ kdesktop/bgmanager.cpp | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/kdesktop/bgmanager.cpp b/kdesktop/bgmanager.cpp
+index 79c0975a5..8c7ce4f26 100644
+--- a/kdesktop/bgmanager.cpp
++++ b/kdesktop/bgmanager.cpp
+@@ -19,6 +19,9 @@
+ #include "crossfade.h"
+ 
+ #include <assert.h>
++#ifdef __GLIBC__
++#include <malloc.h>
++#endif
+ 
+ #include <tqtimer.h>
+ #include <tqscrollview.h>
+@@ -63,6 +66,16 @@ static bool properties_inited = false;
+ extern bool argb_visual;
+ extern KDesktopApp *myApp;
+ 
++// Drawing a background takes several images of the size of the screen. glibc
++// keeps tens of megabytes of that once it is freed, for a next time that
++// may be days away or never come.
++static void releaseFreedMemory()
++{
++#ifdef __GLIBC__
++    malloc_trim(0);
++#endif
++}
++
+ /**** KBackgroundManager ****/
+ 
+ KBackgroundManager::KBackgroundManager(TQWidget *desktop, KWinModule* twinModule)
+@@ -701,6 +714,7 @@ void KBackgroundManager::slotImageDone(int desk)
+     if( do_cleanup ) {
+         r->saveCacheFile();
+         r->cleanup();
++        releaseFreedMemory();
+     }
+ 
+     resizingDesktop = false;
+@@ -714,6 +728,7 @@ void KBackgroundManager::saveImages()
+         m_Renderer[i]->saveCacheFile();
+         m_Renderer[i]->cleanup();
+     }
++    releaseFreedMemory();
+ }
+ 
+ /*

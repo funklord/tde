@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nabeel Sowan <nabeel@vibes.se>
+Date: Sun, 20 Dec 2026 18:17:14 +0100
+Subject: [PATCH] Close the X input method when its last context is gone
+
+When the last window that had the focus is closed, the input method is
+opened again for the next one, and the old one was left behind. A comment
+explains it: XCloseIM() used to read freed memory, and a small leak was
+preferred. It is not small any more. The input method holds libX11's
+compose table, some 415 KB in a UTF-8 locale, and it is lost again each
+time, which hits programs that show a dialog now and then. A
+tdeio_uiserver running for eight days held 42 of them, 17 of its 21 MB.
+
+Call XCloseIM(). Every context has been destroyed by then. Opening and
+closing 60 dialogs took a small program from 2.6 to 26.9 MB, and now leaves
+it at 2.6. valgrind finds no invalid access, and a composed character can
+still be typed after the input method has been opened again.
+
+close_xim() stays as it is, since Xlib itself is destroying the input
+method when that is called.
+---
+ plugins/src/inputmethods/xim/qximinputcontext_x11.cpp | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/plugins/src/inputmethods/xim/qximinputcontext_x11.cpp b/plugins/src/inputmethods/xim/qximinputcontext_x11.cpp
+index 8bd1f1b3..69e74e28 100644
+--- a/plugins/src/inputmethods/xim/qximinputcontext_x11.cpp
++++ b/plugins/src/inputmethods/xim/qximinputcontext_x11.cpp
+@@ -455,10 +455,11 @@ TQXIMInputContext::~TQXIMInputContext()
+     if( ximContextList ) {
+ 	ximContextList->remove( this );
+ 	if(ximContextList->isEmpty()) {
+-	    // Calling XCloseIM gives a Purify FMR error
+-	    // XCloseIM( tqt_xim );
+-	    // We prefer a less serious memory leak
++	    // The contexts are gone, so nothing uses the input method any
++	    // more. It holds the compose table, some 400 KB, and another one
++	    // is opened with the next context.
+ 	    if( tqt_xim ) {
++		XCloseIM( tqt_xim );
+ 		tqt_xim = nullptr;
+ 		isInitXIM = false;
+ 	    }

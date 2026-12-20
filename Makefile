@@ -3,7 +3,7 @@
 # `upstream`, which fetches the TDE trees the patches are written against.
 
 GITEA  = https://mirror.git.trinitydesktop.org/gitea/TDE
-CLONES = tdebase tdepowersave tdelibs libr tdenetwork tdemultimedia
+CLONES = tdebase tdepowersave tdelibs libr tdenetwork tdemultimedia tqt
 
 .PHONY: help upstream patches style style-source style-tool style-docs hooks
 

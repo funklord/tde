@@ -10,18 +10,19 @@ It builds nothing of its own.
 ## Where this stands (2026-12-20)
 
 All work is committed and pushed. The patches are in `patch/`, and the
-PR text is in `pr-descriptions.md` (PRs 1 to 26). None is submitted
+PR text is in `pr-descriptions.md` (PRs 1 to 28). None is submitted
 upstream. PRs 1 to 22 are installed on acemagic-s1 and funklapthai; `ml350g6-01`
 runs stock TDE 14.2 preview until just before its next reboot.
 
 The latest work is what a session of ten days showed on the ml350: twin and
-tdekbdledsync holding some 400 MB for nothing, and the log filling with lines
-that meant nothing (findings 6 and 19 to 21).
+tdekbdledsync holding some 400 MB for nothing, TQt losing an input method with
+every dialog, and the log filling with lines that meant nothing (findings 6
+and 19 to 23).
 
 What is open, and what each waits on:
 
 - **Submitting upstream:** Gitea access. The holder signed off on
-  PRs 1 to 22 on 2026-12-17; 23 to 26 wait for that too. `make patches`
+  PRs 1 to 22 on 2026-12-17; 23 to 28 wait for that too. `make patches`
   says whether they still apply.
 - **Installing on the ml350:** its next reboot (*Our own builds of
   Trinity packages*).
@@ -47,6 +48,7 @@ What is open, and what each waits on:
     libr/               upstream clone, not tracked here
     tdenetwork/         upstream clone, not tracked here (lisa)
     tdemultimedia/      upstream clone, not tracked here (kmix)
+    tqt/                upstream clone, not tracked here
 
 **A bare `make` prints the targets and does nothing else.** There is no
 software here for an `all` to build -- the patches are built inside the
@@ -1172,9 +1174,41 @@ were missing, which made the module do nothing. They were added in 2013,
 and since then the line has had no effect at all. **Removed** on
 `fix/systemdirnotify-log-noise` (PR 26). Compiled, not run.
 
-The `r14.1.x` twins of 6 and 19 to 21 have identical changed lines. Each was
-compiled against the 14.1.7 headers, and a renamed identifier in the first
-three made it fail there. None of these four is in our packages yet.
+### 22. kdesktop keeps the memory a background took to draw -- FIXED
+
+kdesktop held 65 MB on the ml350, and the last 57 of its heap were free. It
+had drawn a background and tidied up after, but glibc raises its threshold
+for returning memory once a large block is freed, and kept the rest for ten
+days. **Fixed** on `fix/kdesktop-trim-after-render` (PR 27) with a
+`malloc_trim()` after the renderer's own `cleanup()`. `test/kdesktop-memory`,
+on a screen of 3440x1440: 37 MB kept after a change of background before, 8
+MB after.
+
+### 23. TQt loses 415 KB each time the last window closes -- FIXED
+
+`tdeio_uiserver`, eight days old, held 42 blocks of 315 KB where other
+programs hold one. Each is the compose table of an X input method. TQt
+opens one for the first window that gets the focus, and when the last such
+window closes it forgets it without `XCloseIM()`. The comment there says that
+call read freed memory, and that "a less serious memory leak" was preferred.
+Any program that shows a dialog now and then loses that much each time.
+
+**Fixed** on `fix/xim-close-on-last-context` in tqt (PR 28), by closing it.
+`test/xim-leak` opens and closes 60 dialogs: 2.6 to 27 MB before, 2.6 to 2.6
+after. What the comment feared was looked for: valgrind ran over 60 dialogs
+with the fix and found no invalid access. A composed character can be typed
+in the last dialog as in the first. With an XIM server (uim-xim) twenty
+dialogs work too. Killing that server while a program is opening dialogs
+hangs the program, with and without the fix. That is not looked into.
+
+Two runs of this spoiled each other at first: Xvfb also listens on an
+abstract socket, which a mount and PID namespace does not separate, so each
+harness needs a display number of its own.
+
+The `r14.1.x` twins of 6 and 19 to 23 have identical changed lines. Those of
+tdebase were each compiled against the 14.1.7 headers, where a renamed
+identifier failed in all but 21. tqt's was not compiled. None of these six is
+in our packages yet.
 
 ## Our own builds of Trinity packages
 

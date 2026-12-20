@@ -6,6 +6,7 @@
 /libr/
 /tdenetwork/
 /tdemultimedia/
+/tqt/
 
 # Build output and staging prefixes. Never installed over /opt/trinity.
 /build/
@@ -51,7 +52,9 @@ __pycache__/
 # Fetched and built by package/*/.
 /package/*/out/
 
-# Built and written by test/kbdledsync, test/twin-shadow, test/kicker-badwindow.
+# Built and written by the tests of 2026-12-20.
 /test/kbdledsync/out/
 /test/twin-shadow/out/
 /test/kicker-badwindow/out/
+/test/kdesktop-memory/out/
+/test/xim-leak/out/
