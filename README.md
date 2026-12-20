@@ -58,6 +58,11 @@ in one person's packages.
   when it appears and drops it when it goes, without a restart. Stock
   KMix crashes when the sliders of an unplugged card are used. It can
   also mute a control that has a volume but no mute switch.
+- **Long sessions stay small.** The window manager kept an opacity value
+  for every pixel of each window that has a shadow, some 250 MB on a large
+  screen with thirty windows; it now keeps the shadow's own. The keyboard
+  light daemon queued every press of Shift for ever. And the session's
+  log no longer gets lines for every closed window and changed directory.
 - **Mirrored monitors.** The Displays module can show the primary
   monitor's image on another monitor, for a projector or a docked
   laptop's own panel. Each monitor keeps its own resolution, so a

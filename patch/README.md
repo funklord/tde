@@ -26,6 +26,18 @@ changes, re-export it rather than editing the patches by hand.
     tdebase/feat-displayconfig-mirror{,-r141x}/  the Displays module can
                                                  mirror the primary monitor
                                                  (run on master)
+    tdebase/fix-twin-shadow-cache-size{,-r141x}/ twin caches the shadow's
+                                                 opacity, not the window's
+                                                 (run on master)
+    tdebase/fix-tdekbdledsync-event-queue{,-r141x}/
+                                                 tdekbdledsync reads the events
+                                                 it asks for (run on master)
+    tdebase/fix-kicker-icon-geometry-gone{,-r141x}/
+                                                 no BadWindow for each window
+                                                 closed (run on master)
+    tdebase/fix-systemdirnotify-log-noise{,-r141x}/
+                                                 kded no longer logs every
+                                                 directory change (compiled)
 
     tdelibs/fix-formfactor-dmi-chassis{,-r141x}/ form factor from the SMBIOS
                                                  chassis type (run on master)

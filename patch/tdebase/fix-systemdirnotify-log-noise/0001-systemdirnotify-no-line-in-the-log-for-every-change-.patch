@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nabeel Sowan <nabeel@vibes.se>
+Date: Sun, 20 Dec 2026 17:48:25 +0100
+Subject: [PATCH] systemdirnotify: no line in the log for every change of a
+ directory
+
+kded printed "SystemDirNotify::init(mInited)" each time a program announced
+that files were added, changed or removed: 67814 times in ten days on one
+desktop, nearly half the size of its .xsession-errors.
+
+The line came with d41f5217 to delay what follows it, against a race
+suspected in bug 760. It delays nothing: by then the module is initialized
+and init() returns. It did help in 2012, but by another way. The braces were
+missing, so init() returned always and the module did nothing; bac7ea9a put
+them in a year later, and the module has worked since with the line as the
+only trace of it.
+---
+ tdeioslave/system/kdedmodule/systemdirnotify.cpp | 6 +-----
+ 1 file changed, 1 insertion(+), 5 deletions(-)
+
+diff --git a/tdeioslave/system/kdedmodule/systemdirnotify.cpp b/tdeioslave/system/kdedmodule/systemdirnotify.cpp
+index 80e27d212..8979bd76a 100644
+--- a/tdeioslave/system/kdedmodule/systemdirnotify.cpp
++++ b/tdeioslave/system/kdedmodule/systemdirnotify.cpp
+@@ -35,12 +35,8 @@ SystemDirNotify::SystemDirNotify()
+ 
+ void SystemDirNotify::init()
+ {
+-	if( mInited ) {
+-		// FIXME Work around a probable race condition by inserting printf delay before following
+-		// code is executed -- the root cause of the race needs investigation and resolution.
+-		printf("[systemdirnotify] SystemDirNotify::init(mInited)\n");
++	if( mInited )
+ 		return;
+-  }  
+ 	mInited = true;
+ 	TDEGlobal::dirs()->addResourceType("system_entries",
+ 		TDEStandardDirs::kde_default("data") + "systemview");

@@ -7,29 +7,28 @@ locking it drives.
 The product of this project is **patches to upstream TDE**, plus this file.
 It builds nothing of its own.
 
-## Where this stands (2026-12-17)
+## Where this stands (2026-12-20)
 
 All work is committed and pushed. The patches are in `patch/`, and the
-PR text is in `pr-descriptions.md` (PRs 1 to 22). None is submitted
-upstream. All are installed on acemagic-s1 and funklapthai; `ml350g6-01`
+PR text is in `pr-descriptions.md` (PRs 1 to 26). None is submitted
+upstream. PRs 1 to 22 are installed on acemagic-s1 and funklapthai; `ml350g6-01`
 runs stock TDE 14.2 preview until just before its next reboot.
 
-The latest work is on display configuration. Findings 12 to 14 and the
-Displays module's mirror option are under *Confirmed findings* and
-*The Displays module can mirror*, tested by `test/hotplug-rules/`.
-Finding 8's docking policy can now be set entirely in TDE's own UI.
+The latest work is what a session of ten days showed on the ml350: twin and
+tdekbdledsync holding some 400 MB for nothing, and the log filling with lines
+that meant nothing (findings 6 and 19 to 21).
 
 What is open, and what each waits on:
 
-- **Submitting upstream:** Gitea access. The holder signed off on all of
-  them on 2026-12-17, and `make patches` says whether they still apply.
+- **Submitting upstream:** Gitea access. The holder signed off on
+  PRs 1 to 22 on 2026-12-17; 23 to 26 wait for that too. `make patches`
+  says whether they still apply.
 - **Installing on the ml350:** its next reboot (*Our own builds of
   Trinity packages*).
 - **The holder's decisions:** finding 3, the lock layer (see *Open
   questions*), and the panel-off questions under *Switching off the
   internal panel*.
-- **A trigger or hardware:** finding 6 needs a trigger or a trace of
-  the live session. The lid paths and finding 8 end to end need a
+- **Hardware:** the lid paths and finding 8 end to end need a
   laptop with an external display; the two laptops in `~/claude`'s
   `hardware-inventory.md` are not in use yet (holder, 2026-12-10).
   ConsoleKit2 needs a machine that runs it.
@@ -469,7 +468,29 @@ hotplug reaches it only as TDE hardware-device events; on a `Backlight`
 event it queues `checkBrightness()` behind a 50 ms `singleShot`
 (`src/hardware.cpp:198`, `:328`).
 
-### 6. X BadWindow noise, not tied to locking
+### 6. X BadWindow noise, not tied to locking -- FIXED in part, explained
+
+**The requester is whoever keeps track of other programs' windows, found
+2026-12-20.** `.xsession-errors` of this boot held 1621 errors, and the two
+requests below are nearly all of them.
+
+- **`DeleteProperty` (755) is kicker.** The taskbar removed
+  `_NET_WM_ICON_GEOMETRY` from each window that left it, also when it left
+  because it was closed. Reproduced by `test/kicker-badwindow`: twelve windows
+  closed, twelve errors. **Fixed** on `fix/kicker-icon-geometry-gone` (PR 25):
+  the geometry is forgotten when `TWinModule` no longer knows the window. One
+  that only asks to be left out of the taskbar has it removed as before.
+- **`GetProperty` (783) is most likely a race, and harmless.** Every program
+  with a `TWinModule` reads a window's properties again when they change, and
+  twin changes several as a window closes. A window that is unmapped and
+  destroyed at once, as popups are, is gone before the answer: twenty such
+  windows gave kicker nine errors. Several programs do it at the same moment,
+  which would be why the lines of two of them are mixed in the log. No order
+  of requests avoids it, only an error handler would, so it is left alone.
+
+The runs of 2026-11 below saw none, though kicker was among the programs run.
+Why was not looked into. What was measured then follows.
+
 
 On the Dell: 566 in one session, opcodes 20 `GetProperty` (459), 19
 `DeleteProperty` (101), 2 `ChangeWindowAttributes` (78) and 3
@@ -1107,13 +1128,64 @@ above). The dialog uses `KMixSettings` as the rest does, and the channel is
 stored at once rather than when kmix quits. `test/kmix-mixers` clicks
 through the dialog and restarts kmix.
 
+### 19. twin keeps tens of megabytes for each window's shadow -- FIXED
+
+Found 2026-12-20 from the size of the running processes: twin held 288 MB of
+heap on the ml350 after ten days. Reading the heap from `/proc/PID/mem`, which
+stops nothing, showed 249 MB of it in 23 blocks, each the area of some window
+plus its shadow, times eight.
+
+twin draws a shadow 10 pixels wide, and caches its opacity as a `double` for
+every pixel of the window as well, once for active and once for inactive.
+That is 38 MB for a window of 3434x1370. It is no leak, but it grows
+with the number of windows and the area of the screen.
+
+**Fixed** on `fix/twin-shadow-cache-size` (PR 23): the exposed rectangles only
+are cached, in the order both readers walk them. `test/twin-shadow` runs twin
+with each library, six windows of 1200x700, the focus moved round twice, one
+moved and resized: 80472 KB more than with no window before, 4308 KB after,
+and the four screenshots are the same to the pixel. The first comparison
+was worthless, because Xvfb had reset its background to black and a black
+shadow does not show on it. The harness now refuses to pass without a shadow.
+
+The pixmap behind each shadow still has the area of the whole window, on the
+X server's side and only on the current desktop. Not touched.
+
+### 20. tdekbdledsync never reads the events it asks for -- FIXED
+
+The daemon that keeps the keyboard lights right, which runs as root for as
+long as the X server does, held 158 MB on the ml350 after ten days. It asks
+XKB for every change of state, then polls instead and reads none, so Xlib
+queues each press of a modifier or mouse button for ever.
+
+**Fixed** on `fix/tdekbdledsync-event-queue` (PR 24), by discarding them once
+the state is read. `test/kbdledsync` runs it without root, with a faked
+keyboard and console: over 60000 presses of Shift the heap goes from 9140 to
+35408 KB before, and stays at 692 KB after.
+
+### 21. kded writes a line to the log at every change of a directory -- FIXED
+
+`[systemdirnotify] SystemDirNotify::init(mInited)` was in this boot's
+`.xsession-errors` 67814 times. It is a `printf` from 2012,
+put in to delay a suspected race (bug 760). It helped only because its braces
+were missing, which made the module do nothing. They were added in 2013,
+and since then the line has had no effect at all. **Removed** on
+`fix/systemdirnotify-log-noise` (PR 26). Compiled, not run.
+
+The `r14.1.x` twins of 6 and 19 to 21 have identical changed lines. Each was
+compiled against the 14.1.7 headers, and a renamed identifier in the first
+three made it fail there. None of these four is in our packages yet.
+
 ## Our own builds of Trinity packages
 
 **Installed on acemagic-s1 and funklapthai since 2026-12-17, all 13 of them**
 (holder: every fix on every desktop). With emerge from the files, plans equal
 to apt's, upgrades only, `dpkg --audit` silent. tdm was restarted on both
-the same evening (holder), and the new one's login screen came up. Nobody
-has logged in through it yet. **The ml350 gets them just before its
+the same evening (holder), and the new one's login screen came up. Somebody
+has logged in through it on acemagic-s1 since: that session has `Class=user`.
+It was most likely locked at 00:18:34 on 2026-12-18 and unlocked at 00:18:42,
+when kdesktop started a new waiting locker. The FIFOs are the user's own, and
+the log has no warning about them. **The ml350 gets them just before its
 next reboot** (holder); simulated, its plan is the same 13. Trinity's
 packages of the same versions are beside ours in `~/tde-pkg/theirs` on both,
 to go back with. libr1 is among them only to have every fix: it changes

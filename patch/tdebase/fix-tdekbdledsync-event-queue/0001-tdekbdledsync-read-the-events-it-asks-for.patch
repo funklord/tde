@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nabeel Sowan <nabeel@vibes.se>
+Date: Sun, 20 Dec 2026 17:39:06 +0100
+Subject: [PATCH] tdekbdledsync: read the events it asks for
+
+XkbSelectEvents() asks for every change of the keyboard state, but the
+loop polls the state and never reads an event. Xlib queues what arrives
+until somebody does, so each press of a modifier key or a mouse button
+takes some memory that is not given back while the session lasts. After
+ten days on a desktop in daily use the process, which is setuid root,
+held 158 MB.
+
+On an Xvfb, with the keyboard and the console faked, its heap went from
+9140 KB to 35408 KB over 60000 presses of Shift. It now stays at 692 KB.
+
+Discard the events once the state has been read.
+---
+ tdekbdledsync/main.cpp | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/tdekbdledsync/main.cpp b/tdekbdledsync/main.cpp
+index 24ef21048..5058041b7 100644
+--- a/tdekbdledsync/main.cpp
++++ b/tdekbdledsync/main.cpp
+@@ -449,6 +449,13 @@ int main() {
+ 					XSync(display, False);
+ 				}
+ 
++				// Discard the events received so far; the state is polled above
++				// Xlib queues every event until it is read, so they would otherwise pile up for as long as the session lasts
++				XEvent xev;
++				while (XPending(display) > 0) {
++					XNextEvent(display, &xev);
++				}
++
+ 				// Check the hotplug monitoring process to see if any keyboards were added or removed
+ 				fd_set readfds;
+ 				FD_ZERO(&readfds);

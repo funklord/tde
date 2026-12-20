@@ -50,3 +50,8 @@ __pycache__/
 
 # Fetched and built by package/*/.
 /package/*/out/
+
+# Built and written by test/kbdledsync, test/twin-shadow, test/kicker-badwindow.
+/test/kbdledsync/out/
+/test/twin-shadow/out/
+/test/kicker-badwindow/out/

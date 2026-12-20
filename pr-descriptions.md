@@ -2,7 +2,8 @@
 
 Ready to paste into `mirror.git.trinitydesktop.org`. One per branch pair.
 
-Every commit carries the holder's `Signed-off-by:`. TDE carries the DCO, and
+Every commit but those of PRs 23 to 26 carries the holder's
+`Signed-off-by:`. TDE carries the DCO, and
 the holder confirmed it on 2026-12-17 for PRs 8 to 20 and lisa's, and for
 the changed forms of PRs 11 and 12. PR 21 and the amber light in PR 20 were
 written just after that answer. `make patches` checks that each series
@@ -862,8 +863,8 @@ test:
     this branch        tdeinit started    session keeps its tdeinit
                                           and tdelauncher
 
-The `r14.1.x` twin carries identical added lines. It has been neither
-compiled nor run.
+The `r14.1.x` twin carries identical added lines. It compiles against TDE
+14.1.7's headers and has not been run.
 
 ---
 
@@ -988,3 +989,86 @@ lisa and reslisa were built from each branch and started with their stdout
 on a pipe, in a user, network and PID namespace. With this change the pipe
 closes once they run, on `master` and on `r14.1.x`. Before it, it stays open
 until they are ended.
+
+---
+
+## PR 23 -- tdebase: `fix/twin-shadow-cache-size`
+
+**Title:** `twin: cache the opacity of the shadow, not of the window`
+
+twin caches the opacity of a window's shadow as one `double` for every pixel
+of the window and its shadow, for the active and for the inactive state. The
+shadow itself is a rim a few pixels wide. A window of 3434x1370 took 38 MB for
+each, and on a desktop with some thirty windows this was 249 MB of twin's 288
+MB heap.
+
+Only the exposed rectangles are cached now, one after the other in the order
+both readers already walk them.
+
+### Testing
+
+twin built from `master` with and without the change, on an Xvfb with shadows
+on for active and inactive windows. With six windows of 1200x700 it takes 4 MB
+more than with none, where it took 80 MB. Screenshots after opening them,
+changing the focus, moving and resizing are the same to the pixel. The
+`r14.1.x` twin has the same changed lines and compiles against 14.1.7's headers.
+
+---
+
+## PR 24 -- tdebase: `fix/tdekbdledsync-event-queue`
+
+**Title:** `tdekbdledsync: read the events it asks for`
+
+`tdekbdledsync` selects XKB state events, but polls the state and never reads
+one. Xlib queues them, so every press of a modifier key or mouse button takes
+memory that is not given back while the X server lasts. After ten days of use
+the process, which is setuid root, held 158 MB.
+
+The events are now discarded once the state has been read.
+
+### Testing
+
+On an Xvfb with the keyboard and the console faked: over 60000 presses of
+Shift the heap grew from 9140 KB to 35408 KB, and now stays at 692 KB. The
+`r14.1.x` twin has the same changed lines and compiles against 14.1.7's headers.
+
+---
+
+## PR 25 -- tdebase: `fix/kicker-icon-geometry-gone`
+
+**Title:** `kicker: leave the icon geometry of a window that is gone`
+
+The taskbar removes `_NET_WM_ICON_GEOMETRY` from a window that leaves it. One
+that was closed is mostly destroyed by then, and the X server answers with a
+BadWindow error, which puts four lines in `.xsession-errors` for nearly every
+window closed.
+
+The geometry is now forgotten when `TWinModule` no longer knows the window. A
+window that is still there and only asks to be left out of the taskbar has it
+removed as before.
+
+### Testing
+
+twin and kicker on an Xvfb, with twelve windows killed, ended and closed in
+turn: twelve errors before, none after. Setting `_NET_WM_STATE_SKIP_TASKBAR`
+on a window still removes its geometry. The `r14.1.x` twin has the same
+changed lines and compiles against 14.1.7's headers.
+
+---
+
+## PR 26 -- tdebase: `fix/systemdirnotify-log-noise`
+
+**Title:** `systemdirnotify: no line in the log for every change of a directory`
+
+kded printed a line each time a program announced a change to a directory:
+67814 times in ten days on one desktop.
+
+The line came with d41f5217 in 2012, to delay what follows it against a race
+suspected in bug 760. It delays nothing, since `init()` returns right after it.
+It did help then, because its braces were missing: `init()` always returned
+and the module did nothing. bac7ea9a added the braces in 2013, and the module
+has worked since.
+
+### Testing
+
+Compiled, on `master` and on `r14.1.x`.

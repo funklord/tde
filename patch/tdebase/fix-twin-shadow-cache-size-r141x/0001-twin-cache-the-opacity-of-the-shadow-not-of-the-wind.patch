@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nabeel Sowan <nabeel@vibes.se>
+Date: Sun, 20 Dec 2026 17:32:37 +0100
+Subject: [PATCH] twin: cache the opacity of the shadow, not of the window
+
+A shadow is a rim a few pixels wide, but the cache of its opacity held a
+double for every pixel of the window as well, and each window has one for
+its active and one for its inactive state. That is 38 MB for a window of
+3434x1370. On a desktop with some thirty windows twin held 23 of these, 249
+of the 288 MB of its heap.
+
+Cache the exposed rectangles only, one after the other in the order both
+readers walk them. With six windows of 1200x700, twin now takes 4 MB more
+than with none, where it took 80 MB, and screenshots after changing the
+focus, moving and resizing are the same to the pixel.
+
+The values are computed again if their number does not fit the region,
+not only if there are none.
+---
+ twin/client.cpp | 41 ++++++++++++++++++++++++++++++-----------
+ 1 file changed, 30 insertions(+), 11 deletions(-)
+
+diff --git a/twin/client.cpp b/twin/client.cpp
+index 12da3aec6..38f61ac63 100644
+--- a/twin/client.cpp
++++ b/twin/client.cpp
+@@ -1212,6 +1212,21 @@ void Client::drawShadowAfter(Client *after)
+     connect(after, TQ_SIGNAL(shadowDrawn()), TQ_SLOT(drawShadow()));
+ }
+ 
++/*!
++   Number of pixels in a region, which is the number of opacity values the
++   shadow drawn in it needs.
++ */
++static uint regionArea(const TQRegion &region)
++{
++    uint area = 0;
++    TQMemArray<TQRect> rects = region.rects();
++
++    for (uint i = 0; i < rects.size(); i++)
++        area += rects[i].width() * rects[i].height();
++
++    return area;
++}
++
+ /*!
+    Draw a shadow under this window and XShape the shadow accordingly.
+  */
+@@ -1301,7 +1316,7 @@ void Client::drawShadow()
+         shadowRegion.client = this;
+         shadowRegions.append(shadowRegion);
+ 
+-        if (opacityCache->isNull())
++        if (opacityCache->size() != regionArea(exposedRegion))
+             imposeRegionShadow(shadowPixmap, shapeBoundingRegion,
+                     exposedRegion, thickness,
+                     options->shadowOpacity(isActive()));
+@@ -1338,7 +1353,7 @@ void Client::drawShadow()
+                 Unsorted);
+         delete [] shadowShapes;
+ 
+-        if (opacityCache->isNull())
++        if (opacityCache->size() != regionArea(exposedRegion))
+             imposeRegionShadow(shadowPixmap, shapeBoundingRegion,
+                     exposedRegion, thickness,
+                     options->shadowOpacity(isActive()));
+@@ -1438,14 +1453,18 @@ TQRegion Client::getExposedRegion(TQRegion occludedRegion, int x, int y, int w,
+ }
+ 
+ /*!
+-   Draw shadow gradient around this window using cached opacity values.
++   Draw shadow gradient around this window using cached opacity values. The
++   cache holds the values of the exposed rectangles only, one rectangle after
++   the other: the shadow is a thin rim around a window, and caching the area
++   of the window as well takes tens of megabytes for a large one.
+  */
+ void Client::imposeCachedShadow(TQPixmap &pixmap, TQRegion exposed)
+ {
+     TQRgb pixel;
+     double opacity;
+     int red, green, blue, pixelRed, pixelGreen, pixelBlue;
+-    int subW, subH, w, x, y, zeroX, zeroY;
++    int subW, subH, x, y, zeroX, zeroY;
++    uint cached = 0;
+     TQImage image;
+     TQMemArray<TQRect>::Iterator it, itEnd;
+     TQMemArray<TQRect> rectangles;
+@@ -1461,7 +1480,6 @@ void Client::imposeCachedShadow(TQPixmap &pixmap, TQRegion exposed)
+     xOffset = options->shadowXOffset(isActive());
+     yOffset = options->shadowYOffset(isActive());
+     options->shadowColour(isActive()).rgb(&red, &green, &blue);
+-    w = pixmap.width();
+ 
+     itEnd = rectangles.end();
+     for (it = rectangles.begin(); it != itEnd; ++it) {
+@@ -1475,7 +1493,7 @@ void Client::imposeCachedShadow(TQPixmap &pixmap, TQRegion exposed)
+ 
+         for (x = 0; x < subW; x++) {
+             for (y = 0; y < subH; y++) {
+-                opacity = (*(opacityCache))[(zeroY + y) * w + zeroX + x];
++                opacity = (*(opacityCache))[cached + y * subW + x];
+                 pixel = image.pixel(x, y);
+                 pixelRed = tqRed(pixel);
+                 pixelGreen = tqGreen(pixel);
+@@ -1489,6 +1507,7 @@ void Client::imposeCachedShadow(TQPixmap &pixmap, TQRegion exposed)
+ 
+         subPixmap.convertFromImage(image);
+         bitBlt(&pixmap, zeroX, zeroY, &subPixmap);
++        cached += subW * subH;
+     }
+ }
+ 
+@@ -1504,7 +1523,8 @@ void Client::imposeRegionShadow(TQPixmap &pixmap, TQRegion occluded,
+     int red, green, blue, pixelRed, pixelGreen, pixelBlue;
+     int lineIntersects, maxIntersects, maxY;
+     int irBottom, irLeft, irRight, irTop, yIncrement;
+-    int subW, subH, w, h, zeroX, zeroY;
++    int subW, subH, zeroX, zeroY;
++    uint cached = 0;
+     TQImage image;
+     TQMemArray<TQRect>::Iterator it, itEnd;
+     TQMemArray<TQRect> rectangles;
+@@ -1523,13 +1543,11 @@ void Client::imposeRegionShadow(TQPixmap &pixmap, TQRegion occluded,
+     lineIntersects = thickness * 2 + 1;
+     factor = maxIntersects / maxOpacity;
+     decay = (lineIntersects / 0.0125 - factor) / pow((double)maxIntersects, 3.0);
+-    w = pixmap.width();
+-    h = pixmap.height();
+     xOffset = options->shadowXOffset(isActive());
+     yOffset = options->shadowYOffset(isActive());
+ 
+     opacityCache->resize(0);
+-    opacityCache->resize(w * h);
++    opacityCache->resize(regionArea(exposed));
+     occluded.translate(-windowX + thickness, -windowY + thickness);
+ 
+     itEnd = rectangles.end();
+@@ -1586,7 +1604,7 @@ void Client::imposeRegionShadow(TQPixmap &pixmap, TQRegion occluded,
+                 distance = maxIntersects - intersectCount;
+                 opacity = intersectCount / (factor + pow((double)distance, 3.0) * decay);
+ 
+-                (*(opacityCache))[(zeroY + y) * w + zeroX + x] = opacity;
++                (*(opacityCache))[cached + y * subW + x] = opacity;
+                 pixel = image.pixel(x, y);
+                 pixelRed = tqRed(pixel);
+                 pixelGreen = tqGreen(pixel);
+@@ -1627,6 +1645,7 @@ void Client::imposeRegionShadow(TQPixmap &pixmap, TQRegion occluded,
+ 
+         subPixmap.convertFromImage(image);
+         bitBlt(&pixmap, zeroX, zeroY, &subPixmap);
++        cached += subW * subH;
+     }
+ }
+ 
