@@ -1207,8 +1207,7 @@ harness needs a display number of its own.
 
 The `r14.1.x` twins of 6 and 19 to 23 have identical changed lines. Those of
 tdebase were each compiled against the 14.1.7 headers, where a renamed
-identifier failed in all but 21. tqt's was not compiled. None of these six is
-in our packages yet.
+identifier failed in all but 21. tqt's was not compiled.
 
 ## Our own builds of Trinity packages
 
@@ -1273,6 +1272,22 @@ shim:
 
 It asks for `libeudev1` where Trinity's asks for `libudev1`, because it is
 built on Devuan. All three desktops have it; a Debian machine would not.
+
+**tdebase +vibes2 and libtqt3-mt +vibes1** (2026-12-20) add findings 19 to 23.
+tdebase now also builds twin-trinity and kicker-trinity. libtqt3-mt is TQt's
+own source package, 14.2.0~pre350-0debian13.0.0+3, built whole because its
+rules expect every package of it, and only libtqt3-mt and libtqt3-mt-data
+kept. Before installing, every harness of these findings passed against the
+unpacked packages (`package/as-installed`), and so did `smoke.sh`. They are on
+**acemagic-s1** since 2026-12-20, installed with emerge: plan equal to apt's
+(33 upgrades, among them twenty of Trinity's own pre1137 to pre1139 that
+twin and kicker need), `dpkg --audit` silent, each package at its file's
+version. Not yet on funklapthai, which was off. The session there runs the
+old ones until the next login.
+
+The build ran into its own one-hour limit at a load of 100 on the ml350,
+twice, after compiling everything. `LIMIT` is now three hours, and `make
+resume` goes on from the objects left.
 
 **tdebase, 14.2.0~pre1139-0debian13.0.0+39+vibes1** (2026-12-17): kcontrol,
 kdesktop, konqueror, libkonq4, tdebase-tdeio-plugins and tdm have our seven

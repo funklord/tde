@@ -13,6 +13,13 @@
 #   ALL_NEEDS                set where the few packages in NEEDS will not do:
 #                             all that apt names for the source is unpacked
 #
+#   WHOLE                     set where the rules only work with every package
+#                             of the source; BINARY are still all that is kept
+#   LIMIT                     seconds the build may take, 10800 unless set
+#
+# `make resume` goes on with a build that was cut short, from the objects it
+# left; `make deb` starts over.
+#
 # No root, and nothing is installed: what the build needs is unpacked into
 # out/root and laid over /usr and /opt by test/kmix-mixers/in-root. The
 # libraries it links and depends on are those installed here, so UPSTREAM is
@@ -28,11 +35,17 @@ APT      = apt-get -o Dir::Etc::SourceList=$(CURDIR)/out/apt/sources.list \
            -o Dir::Etc::SourceParts=/dev/null -o Dir::State::Lists=$(CURDIR)/out/apt/lists \
            -o Dir::Cache=$(CURDIR)/out/apt/cache
 
+LIMIT   ?= 10800
+BUILD    = cd $(TREE) && ROOT=$(CURDIR)/out/root timeout $(LIMIT) $(CURDIR)/../../test/kmix-mixers/in-root \
+           env PATH=/opt/trinity/bin:$$PATH PKG_CONFIG_PATH=/opt/trinity/lib/pkgconfig \
+           DEB_BUILD_OPTIONS=parallel=12 QUILT_PATCHES=debian/patches \
+           dpkg-buildpackage -b -us -uc -d
+
 # Not /tmp: a compile of this size needs room, and /tmp is everybody's.
 export TMPDIR = $(CURDIR)/out/tmp
 $(shell mkdir -p out/tmp)
 
-.PHONY: deb clean
+.PHONY: deb resume collect compare clean
 
 deb: out/root/opt/trinity/include
 	[ -n "$(PATCHES)" ]
@@ -55,8 +68,8 @@ deb: out/root/opt/trinity/include
 	    patch -d $(TREE) -p1 --fuzz=0 -s < $$p; \
 	    cp $$p $(TREE)/debian/patches/$$n; echo $$n >> $(TREE)/debian/patches/series; \
 	done
-	awk -v RS= -v ORS='\n\n' 'NR == 1 || /^Package: ($(subst $(SPACE),|,$(strip $(BINARY))))\n/' $(TREE)/debian/control > out/control
-	mv out/control $(TREE)/debian/control
+	[ -n "$(WHOLE)" ] || { awk -v RS= -v ORS='\n\n' 'NR == 1 || /^Package: ($(subst $(SPACE),|,$(strip $(BINARY))))\n/' $(TREE)/debian/control > out/control \
+	    && mv out/control $(TREE)/debian/control; }
 	sed -i -e '' $(RULES) $(TREE)/debian/rules
 	set -e; for f in $(NEW_FILES); do \
 	    echo "debian/tmp$${f#*:}" >> $(TREE)/debian/$${f%%:*}.install; done
@@ -66,18 +79,26 @@ deb: out/root/opt/trinity/include
 	  printf '\n -- Nabeel Sowan <nabeel@vibes.se>  %s\n\n' '$(DATE)'; \
 	  cat $(TREE)/debian/changelog; } > out/changelog
 	mv out/changelog $(TREE)/debian/changelog
-	cd $(TREE) && ROOT=$(CURDIR)/out/root timeout 3600 $(CURDIR)/../../test/kmix-mixers/in-root \
-	    env PATH=/opt/trinity/bin:$$PATH PKG_CONFIG_PATH=/opt/trinity/lib/pkgconfig \
-	    DEB_BUILD_OPTIONS=parallel=12 QUILT_PATCHES=debian/patches \
-	    dpkg-buildpackage -b -us -uc -d
-	for b in $(BINARY); do mv out/src/$$b*_*.deb out/deb/ || exit 1; done
+	$(BUILD)
+	$(MAKE) collect
+
+resume:
+	$(BUILD) -nc
+	$(MAKE) collect
+
+collect:
+	for b in $(BINARY); do mv out/src/$${b}_*.deb out/deb/ || exit 1; \
+	    for d in out/src/$$b-dbgsym_*.deb; do [ ! -f "$$d" ] || mv "$$d" out/deb/; done; done
+	$(MAKE) compare
+
 # A package can come out all but empty and the build still succeed, as one did
 # here, so every file in Trinity's has to be in ours too.
+compare:
 	mkdir -p out/theirs
-	[ -f out/theirs/done ] || { cd out/theirs && \
-	    apt-get download $(addsuffix =4:$(UPSTREAM),$(BINARY)) && touch done; }
+	cd out/theirs && for b in $(BINARY); do ls $${b}_*$(UPSTREAM)_*.deb > /dev/null 2>&1 \
+	    || apt-get download $$b=4:$(UPSTREAM) || exit 1; done
 	set -e; for b in $(BINARY); do \
-	    dpkg-deb -c out/theirs/$${b}_*.deb | awk -v b=$$b '{print b, $$6}'; done | sort > out/files.theirs
+	    dpkg-deb -c out/theirs/$${b}_*$(UPSTREAM)_*.deb | awk -v b=$$b '{print b, $$6}'; done | sort > out/files.theirs
 	set -e; for b in $(BINARY); do \
 	    dpkg-deb -c out/deb/$${b}_$(UPSTREAM)+vibes$(VIBES)_*.deb | awk -v b=$$b '{print b, $$6}'; done | sort > out/files.ours
 	set -e; for b in $(BINARY); do grep -q "^$$b " out/files.theirs; done

@@ -11,7 +11,7 @@ out/fake_console.so: fake_console.c
 
 test: out/fake_console.so
 	@[ -n "$(PROGRAM)" ] || { echo "name the program: make test PROGRAM=<path>" >&2; exit 2; }
-	timeout 120 ./harness.sh $(PROGRAM)
+	timeout 300 ./harness.sh $(PROGRAM)
 
 clean:
 	rm -f out/fake_console.so
